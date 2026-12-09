@@ -238,7 +238,7 @@ private struct FriendsHome: View {
         }
         .refreshable { await refresh() }
         .task {
-            MessageAlerts.ask()
+            if !Samples.on { MessageAlerts.ask() }
             if !social.welcomed { welcome = true }
             await refresh()
         }

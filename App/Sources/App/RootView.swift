@@ -78,7 +78,7 @@ private struct PlayerAccessory: ViewModifier {
         if #available(iOS 26.1, *) {
             content
                 .tabBarMinimizeBehavior(.onScrollDown)
-                .tabViewBottomAccessory(isEnabled: Player.shared.current != nil) { MiniPlayer(inAccessory: true) }
+                .tabViewBottomAccessory(isEnabled: Player.shared.current != nil && !router.inRoom) { MiniPlayer(inAccessory: true) }
         } else if #available(iOS 26.0, *) {
             content
                 .tabBarMinimizeBehavior(.onScrollDown)

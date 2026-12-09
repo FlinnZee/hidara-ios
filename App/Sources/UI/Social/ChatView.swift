@@ -334,7 +334,7 @@ private struct ChatScreen<Strip: View, Actions: View>: View {
                                 withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("foot", anchor: .bottom) }
                             }
                             .padding(.trailing, 14)
-                            .alignmentGuide(.top) { $0[.bottom] + 12 }
+                            .offset(y: -62)
                             .transition(.scale(scale: 0.7).combined(with: .opacity))
                         }
                     }
@@ -351,6 +351,14 @@ private struct ChatScreen<Strip: View, Actions: View>: View {
                 } else if let i = all.lastIndex(where: { $0.id == before }) {
                     unseen += all.count - 1 - i
                 }
+            }
+            // Opens on the newest message. Rows are measured as they come on screen, so it goes down once
+            // more after they've settled.
+            .task(id: all.isEmpty) {
+                guard !all.isEmpty else { return }
+                proxy.scrollTo("foot", anchor: .bottom)
+                try? await Task.sleep(for: .milliseconds(250))
+                proxy.scrollTo("foot", anchor: .bottom)
             }
             .onChange(of: setup.typingNames.isEmpty) { _, nobody in
                 if !nobody && atFoot { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("foot", anchor: .bottom) } }
