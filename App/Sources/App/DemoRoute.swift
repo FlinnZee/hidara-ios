@@ -22,6 +22,12 @@ enum DemoRoute {
                 router.pendingSearch = "Daft Punk"
             case "library":
                 router.tab = .library
+            case "explore":
+                router.tab = .explore
+            case "friends":
+                router.tab = .friends
+            case "spotify":
+                router.tab = .library
             case "settings":
                 router.tab = .library
                 router.library = [.settings]
