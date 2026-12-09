@@ -38,6 +38,7 @@ struct NowPlayingView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .sheet(isPresented: Bindable(router).soundOpen) { SoundView().presentationDetents([.medium, .large]) }
         .task(id: player.current?.thumbnail) { await loadColors(player.current?.thumbnail) }
     }
 
@@ -145,6 +146,10 @@ struct NowPlayingView: View {
         GlassGroup(spacing: 16) {
             HStack {
                 modeButton(.lyrics, icon: "quote.bubble")
+                Spacer()
+                GlassIcon(systemName: "slider.vertical.3", size: 44,
+                          tint: AppSettings.shared.fxOn && !AppSettings.shared.fx.isDefault ? Theme.accent.opacity(0.6) : nil) { router.soundOpen = true }
+                    .glassID("sound", in: glassSpace)
                 Spacer()
                 RoutePicker().frame(width: 44, height: 44).glass(Circle(), interactive: true).glassID("route", in: glassSpace)
                 Spacer()

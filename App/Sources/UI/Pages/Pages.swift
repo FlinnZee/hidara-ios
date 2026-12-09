@@ -163,6 +163,9 @@ struct RouteView: View {
         case .liked: LikedView()
         case .history: HistoryView()
         case .settings: SettingsView()
+        case .downloads: DownloadsView()
+        case .wrapped: WrappedView()
+        case .mix(let id): MixView(id: id)
         }
     }
 }

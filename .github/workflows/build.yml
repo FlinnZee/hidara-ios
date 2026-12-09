@@ -36,7 +36,16 @@ jobs:
           command -v xcbeautify || brew install xcbeautify
 
       - name: Generate project
-        run: xcodegen generate
+        env:
+          LASTFM_KEY: ${{ secrets.LASTFM_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+        run: |
+          xcodegen generate
+          # Optional Last.fm API keys from repository secrets; without them people add their own in Settings
+          if [ -n "$LASTFM_KEY" ] && [ -n "$LASTFM_SECRET" ]; then
+            /usr/libexec/PlistBuddy -c "Add :LastfmKey string $LASTFM_KEY" App/Info.plist
+            /usr/libexec/PlistBuddy -c "Add :LastfmSecret string $LASTFM_SECRET" App/Info.plist
+          fi
 
       - name: Build unsigned IPA
         run: |

@@ -6,6 +6,11 @@ import SwiftUI
 enum DemoRoute {
     static let query = "Blinding Lights The Weeknd"
 
+    static func demoSong() async -> Song? {
+        guard let page = try? await YouTubeMusic.shared.search(query, filter: .songs) else { return nil }
+        return page.shelves.flatMap(\.items).compactMap(\.song).first ?? page.top?.song
+    }
+
     static func run(_ router: Router) {
         guard let screen = UserDefaults.standard.string(forKey: "screen") else { return }
         trace("demo route \(screen)")
@@ -47,6 +52,26 @@ enum DemoRoute {
                     try? await Task.sleep(for: .seconds(9))
                     Player.shared.seek(to: 62)
                 }
+            case "sound", "eightd":
+                guard let song = await demoSong() else { return }
+                if screen == "eightd" { AppSettings.shared.fx = FxPreset.eightD.settings }
+                Player.shared.play([song])
+                router.nowPlaying = true
+                if screen == "sound" {
+                    try? await Task.sleep(for: .seconds(2))
+                    router.soundOpen = true
+                }
+            case "downloads":
+                guard let song = await demoSong() else { return }
+                Downloads.shared.download(song)
+                router.tab = .library
+                router.library = [.downloads]
+            case "wrapped":
+                router.tab = .library
+                router.library = [.wrapped]
+            case "mixes":
+                await Mixes.shared.rebuild()
+                if let mix = Mixes.shared.mixes.first { router.home = [.mix(mix.id)] }
             case "mini":
                 guard let page = try? await YouTubeMusic.shared.search("Get Lucky Daft Punk", filter: .songs),
                       let song = page.shelves.flatMap(\.items).compactMap(\.song).first else { return }

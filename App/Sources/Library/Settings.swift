@@ -1,0 +1,55 @@
+import Foundation
+import Observation
+
+/// What the person chose in Settings, kept in UserDefaults.
+@MainActor
+@Observable
+final class AppSettings {
+    static let shared = AppSettings()
+    @ObservationIgnored private let d = UserDefaults.standard
+
+    var fx: FxSettings {
+        didSet { save(fx, "fx"); FxShared.settings.withLock { $0 = fx } }
+    }
+    /// Sound effects on at all (the chip in Now Playing switches this, the settings stay).
+    var fxOn: Bool { didSet { d.set(fxOn, forKey: "fxOn"); FxShared.settings.withLock { $0 = fxOn ? fx : .flat } } }
+    /// Download liked songs on their own (Wi-Fi only).
+    var downloadLiked: Bool { didSet { d.set(downloadLiked, forKey: "downloadLiked") } }
+    /// Allow downloads over mobile data.
+    var downloadOnCellular: Bool { didSet { d.set(downloadOnCellular, forKey: "downloadOnCellular") } }
+    /// Fade between songs, seconds (0 = off).
+    var crossfade: Double { didSet { d.set(crossfade, forKey: "crossfade") } }
+    /// Lyrics: show a translation under each line.
+    var lyricsTranslate: Bool { didSet { d.set(lyricsTranslate, forKey: "lyricsTranslate") } }
+    var lyricsLanguage: String { didSet { d.set(lyricsLanguage, forKey: "lyricsLanguage") } }
+    /// Lyrics: show other scripts in Latin letters too.
+    var lyricsRomanise: Bool { didSet { d.set(lyricsRomanise, forKey: "lyricsRomanise") } }
+    /// Accent colour index (0 = Ember).
+    var accent: Int { didSet { d.set(accent, forKey: "accent") } }
+    /// Tell friends what's playing.
+    var sharePresence: Bool { didSet { d.set(sharePresence, forKey: "sharePresence") } }
+
+    init() {
+        let stored = (d.data(forKey: "fx")).flatMap { try? JSONDecoder().decode(FxSettings.self, from: $0) } ?? .flat
+        fx = stored
+        fxOn = d.object(forKey: "fxOn") as? Bool ?? true
+        downloadLiked = d.bool(forKey: "downloadLiked")
+        downloadOnCellular = d.bool(forKey: "downloadOnCellular")
+        crossfade = d.double(forKey: "crossfade")
+        lyricsTranslate = d.bool(forKey: "lyricsTranslate")
+        lyricsLanguage = d.string(forKey: "lyricsLanguage") ?? (Locale.current.language.languageCode?.identifier ?? "en")
+        lyricsRomanise = d.bool(forKey: "lyricsRomanise")
+        accent = d.integer(forKey: "accent")
+        sharePresence = d.object(forKey: "sharePresence") as? Bool ?? true
+        let effective = fxOn ? stored : .flat
+        FxShared.settings.withLock { $0 = effective }
+    }
+
+    private func save<T: Encodable>(_ value: T, _ key: String) {
+        if let data = try? JSONEncoder().encode(value) { d.set(data, forKey: key) }
+    }
+
+    /// The rate AVPlayer should run at, and whether pitch follows it (a record) or stays (tempo).
+    var playbackRate: Float { fxOn ? fx.rate * fx.speed : 1 }
+    var pitchFollows: Bool { fxOn && fx.rate != 1 }
+}

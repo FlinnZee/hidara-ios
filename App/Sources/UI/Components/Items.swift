@@ -8,6 +8,9 @@ enum Route: Hashable {
     case userPlaylist(String)
     case liked
     case history
+    case downloads
+    case wrapped
+    case mix(String)
     case settings
 }
 
@@ -111,6 +114,11 @@ struct SongMenuItems: View {
                 Button(p.name) { library.add(song, to: p.uid) }
             }
         } label: { Label("Add to playlist", systemImage: "text.badge.plus") }
+        if Downloads.shared.isDownloaded(song.id) {
+            Button(role: .destructive) { Downloads.shared.remove(song.id) } label: { Label("Remove download", systemImage: "trash") }
+        } else {
+            Button { Downloads.shared.download(song) } label: { Label("Download", systemImage: "arrow.down.circle") }
+        }
         Divider()
         if let album = song.album {
             Button { router.open(.album(album.id)) } label: { Label("Go to album", systemImage: "square.stack") }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @State private var showAccount = false
+    @State private var showSound = false
 
     var body: some View {
         let cloud = Cloud.shared
@@ -37,6 +38,10 @@ struct SettingsView: View {
                 }
             } header: { Text("Account") }
 
+            PlaybackSection(showSound: $showSound)
+            DownloadsSection()
+            ScrobbleSection()
+
             Section {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                 Link("Privacy", destination: URL(string: "https://hidara.pages.dev/privacy.html")!)
@@ -51,6 +56,7 @@ struct SettingsView: View {
         .tint(Theme.accent)
         .navigationTitle("Settings")
         .sheet(isPresented: $showAccount) { AccountSheet() }
+        .sheet(isPresented: $showSound) { SoundView() }
         .task { await cloud.refresh() }
     }
 }
@@ -120,6 +126,100 @@ struct AccountSheet: View {
             }
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct PlaybackSection: View {
+    @Binding var showSound: Bool
+
+    var body: some View {
+        @Bindable var settings = AppSettings.shared
+        Section {
+            Button { showSound = true } label: {
+                HStack {
+                    Text("Sound effects").foregroundStyle(Theme.fg0)
+                    Spacer()
+                    Text(settings.fxOn && !settings.fx.isDefault ? "On" : "Off").foregroundStyle(Theme.fg2)
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Fade between songs")
+                    Spacer()
+                    Text(settings.crossfade == 0 ? "Off" : "\(Int(settings.crossfade)) s").foregroundStyle(Theme.fg2).monospacedDigit()
+                }
+                Slider(value: $settings.crossfade, in: 0...12, step: 1)
+            }
+        } header: { Text("Playback") }
+    }
+}
+
+private struct DownloadsSection: View {
+    @State private var confirm = false
+
+    var body: some View {
+        @Bindable var settings = AppSettings.shared
+        let downloads = Downloads.shared
+        Section {
+            Toggle("Download liked songs", isOn: $settings.downloadLiked)
+                .onChange(of: settings.downloadLiked) { _, on in if on { downloads.downloadAllLiked() } }
+            Toggle("Download over mobile data", isOn: $settings.downloadOnCellular)
+            LabeledContent("Space used", value: formatBytes(downloads.totalBytes))
+            if !downloads.items.isEmpty {
+                Button("Remove all downloads", role: .destructive) { confirm = true }
+            }
+        } header: { Text("Downloads") } footer: {
+            Text("Downloads stay inside hidara. Liked songs download on Wi-Fi unless mobile data is allowed; unliking removes them.")
+        }
+        .confirmationDialog("Remove all downloads?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Remove \(formatBytes(downloads.totalBytes))", role: .destructive) { downloads.removeAll() }
+        }
+    }
+}
+
+private struct ScrobbleSection: View {
+    @Environment(\.openURL) private var openURL
+    @State private var key = ""
+    @State private var secret = ""
+    @State private var lbToken = ""
+    @State private var showKeys = false
+    @State private var busy = false
+
+    var body: some View {
+        @Bindable var scrobbler = Scrobbler.shared
+        Section {
+            if let user = scrobbler.lastfmUser {
+                Toggle("Last.fm: \(user)", isOn: $scrobbler.lastfmOn)
+                Button("Disconnect Last.fm", role: .destructive) { scrobbler.disconnectLastfm() }
+            } else if scrobbler.lastfmKeys == nil || showKeys {
+                TextField("Last.fm API key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField("Last.fm shared secret", text: $secret)
+                Button("Save keys") { if scrobbler.setLastfmKeys(key: key, secret: secret) { showKeys = false } }
+                    .disabled(key.isEmpty || secret.isEmpty)
+            } else {
+                Button(scrobbler.waitingForLastfm ? "Waiting for Last.fm…" : "Connect Last.fm") {
+                    Task { if let url = await scrobbler.connectLastfm() { openURL(url) } }
+                }
+                .disabled(scrobbler.waitingForLastfm)
+                Button("Use other API keys") { showKeys = true }.foregroundStyle(Theme.fg2)
+            }
+            if let p = scrobbler.lastfmProblem { Text(p).font(Theme.caption).foregroundStyle(Theme.danger) }
+
+            if let user = scrobbler.listenBrainzUser {
+                Toggle("ListenBrainz: \(user)", isOn: $scrobbler.listenBrainzOn)
+                Button("Disconnect ListenBrainz", role: .destructive) { scrobbler.disconnectListenBrainz() }
+            } else {
+                SecureField("ListenBrainz user token", text: $lbToken)
+                Button(busy ? "Checking…" : "Connect ListenBrainz") {
+                    busy = true
+                    Task { _ = await scrobbler.connectListenBrainz(lbToken); busy = false }
+                }
+                .disabled(lbToken.isEmpty || busy)
+            }
+            if let p = scrobbler.listenBrainzProblem { Text(p).font(Theme.caption).foregroundStyle(Theme.danger) }
+        } header: { Text("Scrobbling") } footer: {
+            Text("A song counts once half of it, or four minutes, was heard. Last.fm needs an API account: create one at last.fm/api. Your ListenBrainz token is on listenbrainz.org/settings.")
         }
     }
 }

@@ -48,6 +48,8 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, Theme.gutter)
 
+                HandoffCard()
+                MixesRow()
                 if !recent.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         SectionHeader(title: "Recently played") { router.open(.history) }

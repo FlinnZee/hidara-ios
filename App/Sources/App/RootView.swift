@@ -27,7 +27,7 @@ struct RootView: View {
         .environment(router)
         .preferredColorScheme(.dark)
         .onChange(of: phase) { _, now in
-            if now == .active { Cloud.shared.resumed() }
+            if now == .active { Cloud.shared.resumed(); Handoff.shared.check(playingHere: Player.shared.isPlaying) }
             if now == .background { Player.shared.saveListen(); Library.shared.save() }
         }
         .task { DemoRoute.run(router) }

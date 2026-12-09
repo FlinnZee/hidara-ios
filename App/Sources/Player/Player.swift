@@ -26,7 +26,11 @@ final class Player {
     var current: Song? { queue.indices.contains(index) ? queue[index] : nil }
     var upNext: [Song] { queue.indices.contains(index + 1) ? Array(queue[(index + 1)...]) : [] }
 
-    private let player = AVPlayer()
+    private var player = AVPlayer()
+    /// The song fading out while the next fades in (crossfade).
+    @ObservationIgnored private var outgoing: AVPlayer?
+    @ObservationIgnored private var fadeInNext = false
+    @ObservationIgnored private var lastHandoff = Date.distantPast
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
@@ -42,13 +46,9 @@ final class Player {
     private let library = Library.shared
 
     init() {
-        player.automaticallyWaitsToMinimizeStalling = true
-        player.allowsExternalPlayback = true
+        configure(player)
         configureSession()
         configureRemote()
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] time in
-            MainActor.assumeIsolated { self?.tick(time.seconds) }
-        }
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
@@ -62,6 +62,25 @@ final class Player {
                 self.updateNowPlaying()
             }
         }
+    }
+
+    private func configure(_ p: AVPlayer) {
+        p.automaticallyWaitsToMinimizeStalling = true
+        p.allowsExternalPlayback = true
+        p.defaultRate = AppSettings.shared.playbackRate
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        timeObserver = p.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] time in
+            MainActor.assumeIsolated { self?.tick(time.seconds) }
+        }
+    }
+
+    /// Speed and pitch from the sound settings: a record's rate change (pitch follows) or tempo (pitch kept).
+    func applyRate() {
+        let settings = AppSettings.shared
+        player.defaultRate = settings.playbackRate
+        player.currentItem?.audioTimePitchAlgorithm = settings.pitchFollows ? .varispeed : .spectral
+        if isPlaying, player.rate > 0 { player.rate = settings.playbackRate }
+        updateNowPlaying()
     }
 
     private func configureSession() {
@@ -156,8 +175,10 @@ final class Player {
 
     func pause() {
         player.pause()
+        outgoing?.pause()
         isPlaying = false
         updateNowPlaying()
+        if let song = current { Handoff.shared.push(song, positionMs: Int64(clock.time * 1000), playing: false) }
     }
 
     func next() {
@@ -196,6 +217,13 @@ final class Player {
     private func load(autoplay: Bool) {
         guard let song = current else { return }
         loadTask?.cancel()
+        // A jump while a crossfade runs ends the fade at once
+        if !fadeInNext, let fading = outgoing {
+            fading.pause()
+            fading.replaceCurrentItem(with: nil)
+            outgoing = nil
+            player.volume = 1
+        }
         player.pause()
         player.replaceCurrentItem(with: nil)
         clock.time = 0
@@ -207,6 +235,11 @@ final class Player {
         error = nil
         via = nil
         updateNowPlaying()
+        if let file = Downloads.shared.localURL(song.id) {
+            start(ResolvedStream(videoId: song.id, url: file, mimeType: "audio/mp4", kbps: 0, expiresAt: .distantFuture,
+                                 durationMs: song.durationMs ?? 0, headers: [:], via: "download"), song: song, autoplay: autoplay)
+            return
+        }
         loadTask = Task { [weak self] in
             do {
                 let stream = try await StreamResolver.shared.resolve(song)
@@ -220,9 +253,16 @@ final class Player {
     }
 
     private func start(_ stream: ResolvedStream, song: Song, autoplay: Bool) {
-        let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": stream.headers])
+        let asset = stream.url.isFileURL ? AVURLAsset(url: stream.url)
+            : AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": stream.headers])
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 30
+        item.audioTimePitchAlgorithm = AppSettings.shared.pitchFollows ? .varispeed : .spectral
+        // The sound effects run in a tap on the audio track
+        Task {
+            guard let track = try? await asset.loadTracks(withMediaType: .audio).first, let mix = FxTap.mix(for: track) else { return }
+            item.audioMix = mix
+        }
         via = stream.via
         trace("start \(song.id) \(song.title) via \(stream.via)")
         if stream.durationMs > 0 { duration = Double(stream.durationMs) / 1000 }
@@ -250,6 +290,7 @@ final class Player {
             MainActor.assumeIsolated { self?.ended() }
         }
         player.replaceCurrentItem(with: item)
+        player.defaultRate = AppSettings.shared.playbackRate
         if autoplay {
             try? AVAudioSession.sharedInstance().setActive(true)
             player.play()
@@ -257,6 +298,11 @@ final class Player {
         isPlaying = autoplay
         updateNowPlaying()
         preloadNext()
+        if fadeInNext { fadeInNext = false; runCrossfade() }
+        Scrobbler.shared.nowPlaying(song)
+        Mixes.shared.songStarted()
+        Handoff.shared.push(song, positionMs: 0, playing: autoplay)
+        lastHandoff = Date()
     }
 
     /// A stream that stopped working (expired or refused): resolve it again once, from where it was.
@@ -337,6 +383,15 @@ final class Player {
         if Int(seconds) / 10 != Int(lastTick) / 10, isPlaying { trace("playing \(current?.id ?? "") at \(Int(seconds)) s, rate \(player.rate)") }
         lastTick = seconds
         clock.time = seconds
+        if isPlaying, let song = current, Date().timeIntervalSince(lastHandoff) > 30 {
+            lastHandoff = Date()
+            Handoff.shared.push(song, positionMs: Int64(seconds * 1000), playing: true)
+        }
+        let fade = AppSettings.shared.crossfade
+        if fade > 0, isPlaying, !isLoading, outgoing == nil, duration > fade * 2, duration - seconds <= fade, repeatMode != .one,
+           index + 1 < queue.count {
+            beginCrossfade()
+        }
     }
 
     /// The app is going to the background: keep what was heard so far, in case it's closed there.
@@ -352,6 +407,43 @@ final class Player {
         guard let song = current, listenedMs > 5000 else { return }
         let skipped = !completed && listenedMs < 30_000
         library.upsertPlay(listenId, song: song, ms: listenedMs, skipped: skipped)
+        Scrobbler.shared.scrobble(song, heardMs: listenedMs)
+    }
+
+    // MARK: Crossfade
+
+    /// The next song starts on a second player while this one plays out its last seconds.
+    private func beginCrossfade() {
+        finishListen(completed: true)
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver); self.endObserver = nil }
+        statusObservation = nil
+        outgoing = player
+        let next = AVPlayer()
+        next.volume = 0
+        configure(next)
+        player = next
+        index += 1
+        fadeInNext = true
+        load(autoplay: true)
+    }
+
+    private func runCrossfade() {
+        let seconds = max(AppSettings.shared.crossfade, 1)
+        let fading = outgoing
+        let incoming = player
+        Task {
+            let steps = 30
+            for step in 1...steps {
+                try? await Task.sleep(for: .seconds(seconds / Double(steps)))
+                let t = Float(step) / Float(steps)
+                incoming.volume = sin(t * .pi / 2)
+                fading?.volume = cos(t * .pi / 2)
+            }
+            fading?.pause()
+            fading?.replaceCurrentItem(with: nil)
+            if outgoing === fading { outgoing = nil }
+            incoming.volume = 1
+        }
     }
 
     // MARK: Lock screen and Control Center
@@ -392,7 +484,7 @@ final class Player {
             MPMediaItemPropertyArtist: song.artistLine,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: clock.time,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying && !isLoading ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying && !isLoading ? Double(AppSettings.shared.playbackRate) : 0.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         if let album = song.album?.title { info[MPMediaItemPropertyAlbumTitle] = album }

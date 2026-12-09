@@ -136,6 +136,14 @@ struct NextPage {
     var songs: [Song]
     var lyricsBrowseId: String?
     var relatedBrowseId: String?
+    /// The radio's tuner chips: "Chill", "Pump-up", "1990s", "Discover"...
+    var tuners: [Tuner] = []
+}
+
+struct Tuner: Hashable {
+    var label: String
+    var playlistId: String
+    var params: String?
 }
 
 struct Suggestions {

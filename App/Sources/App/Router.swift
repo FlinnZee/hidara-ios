@@ -14,6 +14,7 @@ final class Router {
     var library: [Route] = []
     var nowPlaying = false
     var mode: NowPlayingMode = .cover
+    var soundOpen = false
     var searchText = ""
     /// Set to run a search from outside the search field (demo routes, "Search music").
     var pendingSearch: String?

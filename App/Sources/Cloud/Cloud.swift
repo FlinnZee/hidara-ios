@@ -101,7 +101,7 @@ final class Cloud {
     private(set) var lastSyncAt: Date?
     var signedIn: Bool { profile != nil && token != nil }
 
-    private var token: String? { Keychain.get("token") }
+    var token: String? { Keychain.get("token") }
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private var pending: Task<Void, Never>?
     private let library = Library.shared
@@ -213,7 +213,7 @@ final class Cloud {
 
     private static let sep = "\u{1F}"
 
-    private func songData(_ s: Song) -> JSONObject {
+    func songData(_ s: Song) -> JSONObject {
         [
             "title": s.title,
             "artists": s.artists.map(\.name).joined(separator: Self.sep),
@@ -226,7 +226,7 @@ final class Cloud {
         ]
     }
 
-    private func songFrom(_ j: JSON) -> Song? {
+    func songFrom(_ j: JSON) -> Song? {
         guard let id = j.at("id").str else { return nil }
         let d = j.at("data")
         guard let title = d.at("title").str else { return nil }

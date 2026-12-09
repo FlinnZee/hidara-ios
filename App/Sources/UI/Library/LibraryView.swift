@@ -11,7 +11,10 @@ struct LibraryView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 VStack(spacing: 0) {
                     LibraryLink(icon: "heart.fill", tint: Theme.accent, title: "Liked songs", detail: "\(library.likedSongs.count)") { router.open(.liked) }
+                    LibraryLink(icon: "arrow.down.circle.fill", tint: Color(hex: 0x2FD4C4), title: "Downloads",
+                                detail: Downloads.shared.items.isEmpty ? nil : "\(Downloads.shared.items.count)") { router.open(.downloads) }
                     LibraryLink(icon: "clock.fill", tint: Color(hex: 0x4DA3FF), title: "History", detail: nil) { router.open(.history) }
+                    LibraryLink(icon: "sparkles", tint: Color(hex: 0xB18CFF), title: "Wrapped", detail: nil) { router.open(.wrapped) }
                 }
                 .padding(.bottom, 24)
 

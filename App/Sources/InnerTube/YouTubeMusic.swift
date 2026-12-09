@@ -174,7 +174,14 @@ final class YouTubeMusic: @unchecked Sendable {
         func tabBrowse(_ i: Int) -> String? {
             i < tabs.count ? tabs[i].at("tabRenderer", "endpoint", "browseEndpoint", "browseId").str : nil
         }
-        return NextPage(songs: songs, lyricsBrowseId: tabBrowse(1), relatedBrowseId: tabBrowse(2))
+        let tuners: [Tuner] = response.findAll("chipCloudChipRenderer").compactMap { chip in
+            guard let label = chip.at("text").text, label != "All" else { return nil }
+            var endpoint = chip.find("watchEndpoint")
+            if !endpoint.exists { endpoint = chip.find("watchPlaylistEndpoint") }
+            guard let list = endpoint.at("playlistId").str else { return nil }
+            return Tuner(label: label, playlistId: list, params: endpoint.at("params").str)
+        }
+        return NextPage(songs: songs, lyricsBrowseId: tabBrowse(1), relatedBrowseId: tabBrowse(2), tuners: tuners)
     }
 
     /// Plain lyrics as YouTube Music shows them.

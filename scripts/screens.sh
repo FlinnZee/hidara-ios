@@ -16,7 +16,8 @@ for s in $SCREENS; do
   case "$s" in
     home|settings|library) sleep 10 ;;
     lyrics) sleep 34 ;;
-    nowplaying|queue) sleep 26 ;;
+    nowplaying|queue|sound|eightd|downloads) sleep 26 ;;
+    mixes) sleep 60 ;;
     *) sleep 16 ;;
   esac
   # Background first, so the app saves the listen in progress before it's closed

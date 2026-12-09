@@ -128,6 +128,7 @@ final class Library {
         let liked = isLiked(song.id)
         likes[song.id] = Like(likedAt: liked ? nil : now, changedAt: now, dirty: true)
         changed()
+        Downloads.shared.likeChanged(song, liked: !liked)
     }
 
     // History
