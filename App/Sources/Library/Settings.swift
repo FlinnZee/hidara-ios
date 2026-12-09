@@ -34,6 +34,8 @@ final class AppSettings {
     var lyricsLanguage: String { didSet { d.set(lyricsLanguage, forKey: "lyricsLanguage") } }
     /// Lyrics: show other scripts in Latin letters too.
     var lyricsRomanise: Bool { didSet { d.set(lyricsRomanise, forKey: "lyricsRomanise") } }
+    /// Where lyrics come from: "auto" or one source's key.
+    var lyricsSource: String { didSet { d.set(lyricsSource, forKey: "lyricsSource") } }
     /// Accent colour index (0 = Ember).
     var accent: Int { didSet { d.set(accent, forKey: "accent") } }
     /// Stream quality: "high" tries JioSaavn's 320 kbps first, "normal" YouTube's AAC, "low" the smallest.
@@ -53,6 +55,7 @@ final class AppSettings {
         lyricsTranslate = d.bool(forKey: "lyricsTranslate")
         lyricsLanguage = d.string(forKey: "lyricsLanguage") ?? (Locale.current.language.languageCode?.identifier ?? "en")
         lyricsRomanise = d.bool(forKey: "lyricsRomanise")
+        lyricsSource = d.string(forKey: "lyricsSource") ?? "auto"
         accent = d.integer(forKey: "accent")
         sharePresence = d.object(forKey: "sharePresence") as? Bool ?? true
         quality = d.string(forKey: "quality") ?? "normal"

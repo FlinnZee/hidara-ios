@@ -47,6 +47,7 @@ targets:
         UIRequiredDeviceCapabilities: [arm64]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [audio]
+        CADisableMinimumFrameDurationOnPhone: true
         UIAppFonts: [figtree.ttf, unbounded.ttf]
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:

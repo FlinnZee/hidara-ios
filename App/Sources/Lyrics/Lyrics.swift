@@ -1,61 +1,170 @@
 import Foundation
 
+/// One sung word and when it's sung, in milliseconds.
+struct LyricWord: Hashable {
+    var text: String
+    var start: Int
+    var end: Int
+}
+
 struct LyricLine: Hashable, Identifiable {
     var id: Int
-    var start: Double   // seconds
-    var end: Double
+    var start: Int
+    var end: Int
+    var words: [LyricWord]
     var text: String
+
+    init(id: Int, start: Int, end: Int, words: [LyricWord]) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.words = words
+        text = words.map(\.text).joined(separator: " ")
+    }
 }
 
 enum Lyrics: Equatable {
-    case synced([LyricLine], source: String)
+    /// `raw` is the LRC text the lines came from, kept for the offline cache.
+    case synced([LyricLine], wordLevel: Bool, source: String, raw: String)
     case plain(String, source: String)
     case none
 
     var source: String? {
         switch self {
-        case .synced(_, let s), .plain(_, let s): return s
+        case .synced(_, _, let s, _), .plain(_, let s): return s
         case .none: return nil
+        }
+    }
+
+    /// The text, line by line, in the order the panel numbers them.
+    var lines: [String] {
+        switch self {
+        case .synced(let lines, _, _, _): return lines.map(\.text)
+        case .plain(let text, _): return text.components(separatedBy: .newlines)
+        case .none: return []
         }
     }
 }
 
-/// LRC parsing, the same rules as Android's Lrc.kt (line level; word tags are read and dropped).
-enum Lrc {
-    private static let time = #"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]"#
+/// Where lyrics can come from. Auto asks all of them and takes the best answer.
+enum LyricsSource: String, CaseIterable, Identifiable {
+    case auto, betterlyrics, lyricsplus, simpmusic, lrclib, kugou, unison, youtube
 
-    private static func seconds(_ min: String, _ sec: String) -> Double {
-        (Double(min) ?? 0) * 60 + (Double(sec.replacingOccurrences(of: ":", with: ".")) ?? 0)
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .auto: return "Auto"
+        case .betterlyrics: return "BetterLyrics"
+        case .lyricsplus: return "LyricsPlus"
+        case .simpmusic: return "SimpMusic"
+        case .lrclib: return "LRCLIB"
+        case .kugou: return "KuGou"
+        case .unison: return "Unison"
+        case .youtube: return "YouTube Music"
+        }
     }
 
-    static func parse(_ source: String, duration: Double?) -> [LyricLine] {
-        let offsetMs = source.regexFirst(#"(?m)^\[offset:\s*([+-]?\d+)\s*\]"#, options: .caseInsensitive).flatMap(Double.init) ?? 0
-        guard let stamp = try? NSRegularExpression(pattern: time) else { return [] }
-        var raw: [(Double, String)] = []
-        for line in source.components(separatedBy: .newlines) {
-            let ns = line as NSString
-            let marks = stamp.matches(in: line, range: NSRange(location: 0, length: ns.length))
-            guard let lastMark = marks.last else { continue }
-            var body = ns.substring(from: lastMark.range.location + lastMark.range.length)
-            body = body.regexReplace(#"<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>"#, with: "").regexReplace(#"\s+"#, with: " ").trimmed
-            for m in marks {
-                let start = max(0, seconds(ns.substring(with: m.range(at: 1)), ns.substring(with: m.range(at: 2))) - offsetMs / 1000)
-                raw.append((start, body))
+    static func name(_ key: String) -> String { LyricsSource(rawValue: key)?.label ?? key }
+}
+
+/// LRC parsing and word timing, the same rules as the desktop and Android apps: real word tags
+/// when the file has them, otherwise words are spread across the line weighted by a syllable
+/// estimate. Times are in milliseconds.
+enum Lrc {
+    private static let time = try! NSRegularExpression(pattern: #"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]"#)
+    private static let wordTime = try! NSRegularExpression(pattern: #"<(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)>"#)
+    private static let cjk = try! NSRegularExpression(pattern: "[\u{3040}-\u{30FF}\u{3400}-\u{9FFF}\u{AC00}-\u{D7AF}]")
+    private static let vowels = try! NSRegularExpression(pattern: "[aeiouyàáâäãåèéêëìíîïòóôöõùúûüýÿæœ]+")
+    private static let syllableMs = 340.0
+
+    private static func ms(_ min: String, _ sec: String) -> Int {
+        Int((Double(min) ?? 0) * 60_000 + (Double(sec.replacingOccurrences(of: ":", with: ".")) ?? 0) * 1000)
+    }
+
+    /// Rough syllable count; good enough to weight word durations.
+    static func syllables(_ word: String) -> Int {
+        let clean = String(word.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        if clean.isEmpty { return 0 }
+        let range = NSRange(location: 0, length: (clean as NSString).length)
+        if cjk.firstMatch(in: clean, range: range) != nil { return clean.count }
+        let groups = vowels.numberOfMatches(in: clean, range: range)
+        let silentE = clean.count > 2 && clean.hasSuffix("e") && !clean.regexMatches("[aeiouy]e$") ? 1 : 0
+        return max(1, groups - silentE)
+    }
+
+    static func interpolate(_ text: String, start: Int, end: Int) -> [LyricWord] {
+        let tokens = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        if tokens.isEmpty { return [] }
+        let weights = tokens.map { Double(syllables($0)) + 0.35 }
+        let total = weights.reduce(0, +)
+        // Don't smear a short line across a long instrumental gap that follows it
+        let span = max(200, min(Double(end - start), max(1100, total * syllableMs)))
+        var cursor = Double(start)
+        var out: [LyricWord] = []
+        for (i, token) in tokens.enumerated() {
+            let duration = span * weights[i] / total
+            out.append(LyricWord(text: token, start: Int(cursor), end: Int(cursor + duration)))
+            cursor += duration
+        }
+        return out
+    }
+
+    private static func wordTags(_ body: String, lineStart: Int) -> (String, [LyricWord]?) {
+        let ns = body as NSString
+        let marks = wordTime.matches(in: body, range: NSRange(location: 0, length: ns.length))
+        guard let first = marks.first else { return (body.trimmed, nil) }
+        var words: [LyricWord] = []
+        let lead = ns.substring(to: first.range.location).trimmed
+        if !lead.isEmpty { words.append(LyricWord(text: lead, start: lineStart, end: lineStart)) }
+        for (i, mark) in marks.enumerated() {
+            let from = mark.range.location + mark.range.length
+            let to = i + 1 < marks.count ? marks[i + 1].range.location : ns.length
+            let start = ms(ns.substring(with: mark.range(at: 1)), ns.substring(with: mark.range(at: 2)))
+            for piece in ns.substring(with: NSRange(location: from, length: max(to - from, 0))).split(whereSeparator: \.isWhitespace) {
+                words.append(LyricWord(text: String(piece), start: start, end: start))
             }
         }
-        raw.sort { $0.0 < $1.0 }
-        return raw.enumerated().map { i, line in
-            let end = i + 1 < raw.count ? raw[i + 1].0 : max(line.0 + 4, duration ?? line.0 + 6)
-            return LyricLine(id: i, start: line.0, end: end, text: line.1)
+        for i in words.indices {
+            words[i].end = i + 1 < words.count ? max(words[i].start, words[i + 1].start) : words[i].start + 600
         }
+        return (words.map(\.text).joined(separator: " "), words)
     }
 
-    /// The line playing at `time`: the last one that has started. -1 before the first.
-    static func active(_ lines: [LyricLine], at time: Double) -> Int {
+    static func parse(_ source: String, durationMs: Int?) -> (lines: [LyricLine], wordLevel: Bool) {
+        let offset = source.regexFirst(#"(?m)^\[offset:\s*([+-]?\d+)\s*\]"#, options: .caseInsensitive).flatMap { Int($0) } ?? 0
+        var raw: [(start: Int, text: String, words: [LyricWord]?)] = []
+        var wordLevel = false
+        for line in source.components(separatedBy: .newlines) {
+            let ns = line as NSString
+            let stamps = time.matches(in: line, range: NSRange(location: 0, length: ns.length))
+            guard let last = stamps.last else { continue }
+            let body = ns.substring(from: last.range.location + last.range.length)
+            for stamp in stamps {
+                // A positive LRC offset means lyrics should appear earlier
+                let start = max(0, ms(ns.substring(with: stamp.range(at: 1)), ns.substring(with: stamp.range(at: 2))) - offset)
+                let (text, words) = wordTags(body, lineStart: start)
+                if words != nil { wordLevel = true }
+                raw.append((start, text, words))
+            }
+        }
+        raw.sort { $0.start < $1.start }
+        var lines: [LyricLine] = []
+        for (i, line) in raw.enumerated() {
+            let end = i + 1 < raw.count ? raw[i + 1].start : max(line.start + 4000, durationMs ?? (line.start + 6000))
+            let words = line.words.map { $0.map { LyricWord(text: $0.text, start: $0.start, end: min($0.end, end)) } }
+                ?? interpolate(line.text, start: line.start, end: end)
+            lines.append(LyricLine(id: i, start: line.start, end: end, words: words))
+        }
+        return (lines, wordLevel)
+    }
+
+    /// The line playing at `ms`: the last one that has started. -1 before the first.
+    static func active(_ lines: [LyricLine], at ms: Int) -> Int {
         var lo = 0, hi = lines.count - 1, found = -1
         while lo <= hi {
             let mid = (lo + hi) / 2
-            if lines[mid].start <= time { found = mid; lo = mid + 1 } else { hi = mid - 1 }
+            if lines[mid].start <= ms { found = mid; lo = mid + 1 } else { hi = mid - 1 }
         }
         return found
     }
@@ -68,94 +177,5 @@ enum Lrc {
             .regexReplace(#"\s+-\s+(\d{4}\s+)?remaster(ed)?.*$"#, with: "", options: .caseInsensitive)
             .regexReplace(#"\s+-\s+(single|radio) (version|edit)$"#, with: "", options: .caseInsensitive)
             .trimmed
-    }
-}
-
-/// Finds lyrics: every source at once, the first timed answer wins (LRCLIB, SimpMusic), else plain words.
-actor LyricsService {
-    static let shared = LyricsService()
-    private var cache: [String: Lyrics] = [:]
-    private let agent = ["User-Agent": "hidara/0.1 (iOS; https://hidara.pages.dev)"]
-
-    func lyrics(for song: Song) async -> Lyrics {
-        if let hit = cache[song.id] { return hit }
-        let found = await fetch(song)
-        cache[song.id] = found
-        return found
-    }
-
-    private func fetch(_ song: Song) async -> Lyrics {
-        let title = Lrc.cleanTitle(song.title).nilIfBlank ?? song.title
-        let artist = (song.artists.first?.name ?? "").replacingOccurrences(of: " - Topic", with: "").trimmed
-        let duration = song.durationMs.map { Double($0) / 1000 }
-        return await withTaskGroup(of: (Int, Lyrics).self) { group in
-            group.addTask { (0, await self.lrclib(title: title, artist: artist, album: song.album?.title, duration: duration)) }
-            group.addTask { (1, await self.simpMusic(song.id, duration: duration)) }
-            group.addTask { (2, await self.youtube(song.id)) }
-            var answers: [Int: Lyrics] = [:]
-            for await (rank, answer) in group {
-                answers[rank] = answer
-                // A timed answer from the first-ranked source that has one ends the wait
-                if case .synced = answer, (0..<rank).allSatisfy({ answers[$0] != nil }) {
-                    group.cancelAll()
-                    return answer
-                }
-            }
-            for rank in 0..<3 { if case .synced = answers[rank] { return answers[rank]! } }
-            for rank in 0..<3 { if case .plain = answers[rank] { return answers[rank]! } }
-            return .none
-        }
-    }
-
-    private func make(_ text: String, synced: Bool, source: String, duration: Double?) -> Lyrics {
-        if synced {
-            let lines = Lrc.parse(text, duration: duration)
-            if lines.contains(where: { !$0.text.isEmpty }), !lines.allSatisfy({ $0.start == 0 }) { return .synced(lines, source: source) }
-            let words = lines.map(\.text).joined(separator: "\n").trimmed
-            return words.isEmpty ? .none : .plain(words, source: source)
-        }
-        return text.trimmed.isEmpty ? .none : .plain(text.trimmed, source: source)
-    }
-
-    private func lrclib(title: String, artist: String, album: String?, duration: Double?) async -> Lyrics {
-        guard !artist.isEmpty else { return .none }
-        let seconds = duration.map { String(Int($0)) }
-        let exact = URL.make("https://lrclib.net/api/get", [("track_name", title), ("artist_name", artist), ("album_name", album), ("duration", seconds)])
-        if let record = await HTTP.json(exact, headers: agent, session: HTTP.quick), let found = lrclibRecord(record, duration: duration) { return found }
-        let search = URL.make("https://lrclib.net/api/search", [("track_name", title), ("artist_name", artist)])
-        guard let results = await HTTP.json(search, headers: agent, session: HTTP.quick) else { return .none }
-        let fitting = results.arr.filter { r in
-            guard let d = r.at("duration").double, let duration else { return true }
-            return abs(d - duration) <= 5
-        }.sorted { a, _ in a.at("syncedLyrics").str != nil }
-        for r in fitting { if let found = lrclibRecord(r, duration: duration) { return found } }
-        return .none
-    }
-
-    private func lrclibRecord(_ r: JSON, duration: Double?) -> Lyrics? {
-        if r.at("instrumental").bool == true { return nil }
-        if let synced = r.at("syncedLyrics").str?.nilIfBlank { return make(synced, synced: true, source: "LRCLIB", duration: duration) }
-        if let plain = r.at("plainLyrics").str?.nilIfBlank { return make(plain, synced: false, source: "LRCLIB", duration: duration) }
-        return nil
-    }
-
-    private func simpMusic(_ videoId: String, duration: Double?) async -> Lyrics {
-        guard let root = await HTTP.json(URL(string: "https://api-lyrics.simpmusic.org/v1/\(videoId)")!, headers: agent, session: HTTP.quick) else { return .none }
-        let entries = root.at("data").isArray ? root.at("data").arr : [root.at("data")]
-        for e in entries {
-            if let synced = e.at("syncedLyrics").str?.nilIfBlank { return make(synced, synced: true, source: "SimpMusic", duration: duration) }
-        }
-        for e in entries {
-            if let plain = e.at("plainLyric").str?.nilIfBlank ?? e.at("plainLyrics").str?.nilIfBlank {
-                return make(plain, synced: false, source: "SimpMusic", duration: duration)
-            }
-        }
-        return .none
-    }
-
-    private func youtube(_ videoId: String) async -> Lyrics {
-        guard let page = try? await YouTubeMusic.shared.next(videoId: videoId), let id = page.lyricsBrowseId,
-              let text = try? await YouTubeMusic.shared.lyrics(id) else { return .none }
-        return make(text, synced: false, source: "YouTube Music", duration: nil)
     }
 }

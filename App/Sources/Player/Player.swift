@@ -26,6 +26,13 @@ final class Player {
     private(set) var shuffled = false
     /// The clock the lyrics and the seek bar read. Updated 4 times a second while playing.
     let clock = PlayerClock()
+    /// Counts seeks and song changes, so the lyrics can tell a jump from drift.
+    @ObservationIgnored private(set) var jumps = 0
+    /// The position this instant, straight from the player; the clock only moves four times a second.
+    var positionNow: Double {
+        let t = player.currentTime().seconds
+        return t.isFinite && player.currentItem != nil ? max(t, 0) : clock.time
+    }
 
     var current: Song? { queue.indices.contains(index) ? queue[index] : nil }
     var upNext: [Song] { queue.indices.contains(index + 1) ? Array(queue[(index + 1)...]) : [] }
@@ -226,6 +233,7 @@ final class Player {
         let t = max(0, seconds)
         clock.time = t
         lastTick = t
+        jumps += 1
         player.seek(to: CMTime(seconds: t, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in self?.updateNowPlaying() }
         }
@@ -247,6 +255,7 @@ final class Player {
         player.replaceCurrentItem(with: nil)
         clock.time = 0
         lastTick = 0
+        jumps += 1
         listenedMs = 0
         duration = Double(song.durationMs ?? 0) / 1000
         isLoading = true
