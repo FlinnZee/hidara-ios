@@ -9,6 +9,7 @@ struct LyricsView: View {
     @State private var visible: Set<Int> = []
     @State private var readingUntil = Date.distantPast
     @State private var activeIndex = -1
+    @State private var topLine: Int?
     private let tick = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -37,47 +38,45 @@ struct LyricsView: View {
         .task(id: song.id) {
             lyrics = nil
             activeIndex = -1
+            topLine = nil
             lyrics = await LyricsService.shared.lyrics(for: song)
         }
     }
 
     /// Turns the page when the sung line isn't comfortably on screen (not while the person reads).
-    private func turnPage(to now: Int, proxy: ScrollViewProxy) {
-        trace("lyrics: line \(now), on screen \(visible.min() ?? -1)...\(visible.max() ?? -1), reading \(Date() < readingUntil)")
+    private func turnPage(to now: Int) {
         guard now >= 0, Date() > readingUntil else { return }
         let lowest = visible.max() ?? -1
         if visible.isEmpty || !visible.contains(now) || now >= lowest - 1 {
             var t = Transaction()
             t.disablesAnimations = true
-            withTransaction(t) { proxy.scrollTo(max(now - 1, 0), anchor: .top) }
+            withTransaction(t) { topLine = max(now - 1, 0) }
         }
     }
 
     private func synced(_ lines: [LyricLine], source: String) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 22) {
-                    ForEach(lines) { line in
-                        LyricRow(line: line, active: line.id == activeIndex)
-                            .id(line.id)
-                    }
-                    Text("Lyrics from \(source)").font(Theme.caption).foregroundStyle(.white.opacity(0.4)).padding(.top, 12)
+        ScrollView {
+            // A plain stack: songs have a few dozen lines, and every row must redraw when the sung line changes
+            VStack(alignment: .leading, spacing: 22) {
+                ForEach(lines) { line in
+                    LyricRow(line: line, active: line.id == activeIndex)
                 }
-                .scrollTargetLayout()
-                .padding(.vertical, 24)
+                Text("Lyrics from \(source)").font(Theme.caption).foregroundStyle(.white.opacity(0.4)).padding(.top, 12)
             }
-            .scrollIndicators(.hidden)
-            .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.6) { ids in visible = Set(ids) }
-            .onScrollPhaseChange { _, phase in
-                trace("lyrics: scroll phase \(phase)")
-                if phase == .interacting || phase == .decelerating { readingUntil = Date().addingTimeInterval(5) }
-            }
-            .onReceive(tick) { _ in
-                let now = Lrc.active(lines, at: Player.shared.clock.time + 0.15)
-                guard now != activeIndex else { return }
-                activeIndex = now
-                turnPage(to: now, proxy: proxy)
-            }
+            .scrollTargetLayout()
+            .padding(.vertical, 24)
+        }
+        .scrollIndicators(.hidden)
+        .scrollPosition(id: $topLine, anchor: .top)
+        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.6) { ids in visible = Set(ids) }
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting || phase == .decelerating { readingUntil = Date().addingTimeInterval(5) }
+        }
+        .onReceive(tick) { _ in
+            let now = Lrc.active(lines, at: Player.shared.clock.time + 0.15)
+            guard now != activeIndex else { return }
+            activeIndex = now
+            turnPage(to: now)
         }
     }
 }
