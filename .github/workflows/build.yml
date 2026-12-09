@@ -57,23 +57,21 @@ jobs:
           path: out/hidara.ipa
           if-no-files-found: error
 
-      - name: Boot simulator
-        id: sim
-        run: |
-          UDID=$(xcrun simctl list devices available -j | python3 scripts/pick_sim.py)
-          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-
       - name: Build for simulator
         run: |
           set -o pipefail
-          xcodebuild -project hidara.xcodeproj -scheme hidara -configuration Debug \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build/sim \
-            CODE_SIGNING_ALLOWED=NO \
-            build | tee build-sim.log | xcbeautify --quiet || (grep -E 'error:' build-sim.log | head -50; exit 1)
+          xcodebuild -project hidara.xcodeproj -scheme hidara -configuration Debug             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'             -derivedDataPath build/sim             CODE_SIGNING_ALLOWED=NO             build | tee build-sim.log | xcbeautify --quiet || (grep -E 'error:' build-sim.log | head -50; exit 1)
+
+      - name: Boot simulator
+        id: sim
+        run: |
+          read -r TYPE RUNTIME < <(xcrun simctl list devices available -j | python3 scripts/pick_sim.py)
+          # A brand-new device has no data to migrate; reused ones can hang in CoreLocation's migrator
+          UDID=$(xcrun simctl create hidara-ci "$TYPE" "$RUNTIME")
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID"
+          perl -e 'alarm 420; exec @ARGV' xcrun simctl bootstatus "$UDID" -b > bootstatus.log 2>&1 || { echo "bootstatus did not finish"; tail -5 bootstatus.log; }
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
 
       - name: Install, launch, screenshot
         env:

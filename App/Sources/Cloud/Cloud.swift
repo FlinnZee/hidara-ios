@@ -1,0 +1,316 @@
+import Foundation
+import Observation
+import Security
+import UIKit
+
+/// The person's hidara account, as the account server knows it.
+struct Profile: Codable, Equatable {
+    var id: String
+    var email: String
+    var name: String
+    var bio: String
+    var handle: String?
+    var avatarVersion: Int
+
+    var avatarURL: String? { avatarVersion > 0 ? "\(CloudAPI.base)/v1/avatar/\(id)?v=\(avatarVersion)" : nil }
+
+    init(_ user: JSON) {
+        id = user.at("id").str ?? ""
+        email = user.at("email").str ?? ""
+        name = user.at("name").str ?? ""
+        bio = user.at("bio").str ?? ""
+        handle = user.at("handle").str
+        avatarVersion = user.at("avatarVersion").int ?? 0
+    }
+}
+
+/// An answer the server gave on purpose ("that email and password do not match"), fit to show as it is.
+struct CloudError: LocalizedError {
+    let message: String
+    let status: Int
+    var errorDescription: String? { message }
+}
+
+/// Talking to the account server (endpoints from sonara-android/cloudflare/account/worker.js).
+enum CloudAPI {
+    static let base = "https://hidara-account.drv0id.workers.dev"
+    static let chatVersion = 3
+
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 60
+        c.timeoutIntervalForResource = 90
+        return URLSession(configuration: c)
+    }()
+
+    static func call(_ method: String, _ path: String, token: String?, body: JSONObject? = nil) async throws -> JSON {
+        var request = URLRequest(url: URL(string: base + path)!)
+        request.httpMethod = method
+        if let body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        request.setValue(String(chatVersion), forHTTPHeaderField: "X-Hidara-Chat")
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let json = JSON.parse(data)
+        guard (200..<300).contains(status) else {
+            let message = json.at("message").str ?? json.at("error").str ?? "The account server answered \(status)."
+            throw CloudError(message: message, status: status)
+        }
+        return json
+    }
+
+    static var device: String { "iPhone (\(UIDevice.current.model))" }
+}
+
+/// Stores the session token in the Keychain.
+enum Keychain {
+    private static let service = "com.nimaa.hidara.account"
+
+    static func set(_ value: String?, for key: String) {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key]
+        SecItemDelete(query as CFDictionary)
+        guard let value, let data = value.data(using: .utf8) else { return }
+        var add = query
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
+    static func get(_ key: String) -> String? {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                    kSecAttrAccount as String: key, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
+/// The optional hidara account: sign in, and keep likes, playlists, saved albums and artists and plays in step
+/// with the phone and PC apps. It never gets in the way: a failure leaves everything where it was.
+@MainActor
+@Observable
+final class Cloud {
+    static let shared = Cloud()
+
+    private(set) var profile: Profile?
+    private(set) var syncing = false
+    private(set) var lastError: String?
+    private(set) var lastSyncAt: Date?
+    var signedIn: Bool { profile != nil && token != nil }
+
+    private var token: String? { Keychain.get("token") }
+    @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private var pending: Task<Void, Never>?
+    private let library = Library.shared
+
+    private var cursor: Int64 {
+        get { Int64(defaults.integer(forKey: "cloud.cursor")) }
+        set { defaults.set(Int(newValue), forKey: "cloud.cursor") }
+    }
+
+    init() {
+        if let data = defaults.data(forKey: "cloud.profile"), let p = try? JSONDecoder().decode(Profile.self, from: data), token != nil {
+            profile = p
+        }
+        library.onChange = { [weak self] in self?.poke() }
+    }
+
+    func signIn(email: String, password: String) async throws {
+        let answer = try await CloudAPI.call("POST", "/v1/login", token: nil, body: ["email": email, "password": password, "device": CloudAPI.device])
+        adopt(answer)
+    }
+
+    /// Returns the recovery code the server hands out once, to show the person.
+    func signUp(email: String, password: String, name: String) async throws -> String? {
+        let answer = try await CloudAPI.call("POST", "/v1/signup", token: nil,
+                                             body: ["email": email, "password": password, "name": name, "device": CloudAPI.device])
+        adopt(answer)
+        return answer.at("recoveryCode").str
+    }
+
+    private func adopt(_ answer: JSON) {
+        guard let t = answer.at("token").str else { return }
+        let p = Profile(answer.at("user"))
+        if defaults.string(forKey: "cloud.lastUser") != p.id { cursor = 0 }
+        defaults.set(p.id, forKey: "cloud.lastUser")
+        Keychain.set(t, for: "token")
+        store(p)
+        syncNow()
+    }
+
+    private func store(_ p: Profile?) {
+        profile = p
+        if let p, let data = try? JSONEncoder().encode(p) { defaults.set(data, forKey: "cloud.profile") } else { defaults.removeObject(forKey: "cloud.profile") }
+    }
+
+    func refresh() async {
+        guard let token else { return }
+        do {
+            store(Profile(try await CloudAPI.call("GET", "/v1/me", token: token).at("user")))
+        } catch let e as CloudError where e.status == 401 {
+            endSession()
+        } catch {}
+    }
+
+    func signOut() async {
+        if let token { _ = try? await CloudAPI.call("POST", "/v1/logout", token: token) }
+        endSession()
+    }
+
+    private func endSession() {
+        Keychain.set(nil, for: "token")
+        store(nil)
+    }
+
+    // MARK: Sync
+
+    /// Something changed here: send it soon, after a short wait so a burst of changes goes up together.
+    func poke() {
+        guard signedIn else { return }
+        pending?.cancel()
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(12))
+            guard !Task.isCancelled else { return }
+            await self?.run()
+        }
+    }
+
+    func syncNow() {
+        pending?.cancel()
+        Task { await run() }
+    }
+
+    func resumed() {
+        guard signedIn else { return }
+        if let last = lastSyncAt, Date().timeIntervalSince(last) < 180 { return }
+        Task { await run() }
+    }
+
+    private func run() async {
+        guard !syncing, let token else { return }
+        syncing = true
+        defer { syncing = false }
+        do {
+            if cursor == 0 { library.markAllDirty() }
+            var rounds = 0
+            while rounds < 40 {
+                rounds += 1
+                let more = try await round(token)
+                if !more { break }
+            }
+            lastSyncAt = Date()
+            lastError = nil
+        } catch let e as CloudError {
+            if e.status == 401 { endSession() }
+            lastError = e.message
+        } catch {
+            lastError = "Couldn't reach your account just now."
+        }
+    }
+
+    private static let sep = "\u{1F}"
+
+    private func songData(_ s: Song) -> JSONObject {
+        [
+            "title": s.title,
+            "artists": s.artists.map(\.name).joined(separator: Self.sep),
+            "artistIds": s.artists.map { $0.id ?? "" }.joined(separator: Self.sep),
+            "albumTitle": orNull(s.album?.title),
+            "albumId": orNull(s.album?.id),
+            "durationMs": orNull(s.durationMs.map { NSNumber(value: $0) }),
+            "thumbnail": orNull(s.thumbnail),
+            "isVideo": s.isVideo,
+        ]
+    }
+
+    private func songFrom(_ j: JSON) -> Song? {
+        guard let id = j.at("id").str else { return nil }
+        let d = j.at("data")
+        guard let title = d.at("title").str else { return nil }
+        let names = (d.at("artists").str ?? "").components(separatedBy: Self.sep)
+        let ids = (d.at("artistIds").str ?? "").components(separatedBy: Self.sep)
+        let artists = names.enumerated().compactMap { i, name -> ArtistRef? in
+            name.isEmpty ? nil : ArtistRef(name: name, id: i < ids.count ? ids[i].nilIfBlank : nil)
+        }
+        let album = d.at("albumId").str.map { AlbumRef(title: d.at("albumTitle").str ?? "", id: $0) }
+        return Song(id: id, title: title, artists: artists, album: album, durationMs: d.at("durationMs").int64,
+                    thumbnail: d.at("thumbnail").str, isVideo: d.at("isVideo").bool ?? false)
+    }
+
+    /// One exchange; true when there is more to send or fetch.
+    private func round(_ token: String) async throws -> Bool {
+        let likes = library.dirtyLikes
+        let plays = library.unpushedPlays(limit: 1500)
+        let playlists = library.dirtyPlaylists
+        let saved = library.dirtySaved
+        var ids: [String] = []
+        var seen = Set<String>()
+        for id in likes.map(\.0) + plays.map(\.songId) + playlists.flatMap(\.songIds) where seen.insert(id).inserted { ids.append(id) }
+        let songs = ids.compactMap { library.song($0) }
+
+        let body: JSONObject = [
+            "since": NSNumber(value: cursor),
+            "songs": songs.map { ["id": $0.id, "data": songData($0)] as JSONObject },
+            "likes": likes.map { id, like in
+                ["id": id, "liked": like.likedAt != nil, "at": NSNumber(value: like.changedAt)] as JSONObject
+            },
+            "plays": plays.map { p in
+                ["id": p.id, "songId": p.songId, "at": NSNumber(value: p.at), "ms": NSNumber(value: p.ms), "skipped": p.skipped, "source": p.source] as JSONObject
+            },
+            "playlists": playlists.map { p in
+                [
+                    "uid": p.uid, "name": p.name, "description": p.description,
+                    "thumbnail": orNull(p.thumbnail.flatMap { $0.hasPrefix("http") ? $0 : nil }),
+                    "ytmId": orNull(p.ytmId), "songs": p.songIds,
+                    "updatedAt": NSNumber(value: p.updatedAt), "deleted": p.deleted,
+                ] as JSONObject
+            },
+            "saved": saved.map { s -> JSONObject in
+                let data: JSONObject = s.kind == "album"
+                    ? ["title": s.title, "artists": s.subtitle.replacingOccurrences(of: ", ", with: Self.sep), "year": orNull(s.year), "thumbnail": orNull(s.thumbnail)]
+                    : ["name": s.title, "thumbnail": orNull(s.thumbnail)]
+                return ["kind": s.kind, "id": s.id, "saved": !s.deleted, "at": NSNumber(value: s.at), "data": data]
+            },
+        ]
+        let answer = try await CloudAPI.call("POST", "/v1/sync", token: token, body: body)
+        library.sent(likes: likes, plays: plays, playlists: playlists, saved: saved)
+
+        let remoteSongs = answer.at("songs").arr.compactMap(songFrom)
+        let remoteLikes: [(String, Bool, Int64)] = answer.at("likes").arr.compactMap { l in
+            guard let id = l.at("id").str, let at = l.at("at").int64 else { return nil }
+            return (id, l.at("liked").bool ?? false, at)
+        }
+        let remotePlays: [Play] = answer.at("plays").arr.compactMap { p in
+            guard let id = p.at("id").str, let songId = p.at("songId").str, let at = p.at("at").int64 else { return nil }
+            return Play(id: id, songId: songId, at: at, ms: p.at("ms").int64 ?? 0, skipped: p.at("skipped").bool ?? false,
+                        source: p.at("source").str ?? "", pushed: true)
+        }
+        let remoteLists: [UserPlaylist] = answer.at("playlists").arr.compactMap { p in
+            guard let uid = p.at("uid").str, let updated = p.at("updatedAt").int64 else { return nil }
+            return UserPlaylist(uid: uid, name: p.at("name").str ?? "Untitled", description: p.at("description").str ?? "",
+                                thumbnail: p.at("thumbnail").str, ytmId: p.at("ytmId").str,
+                                songIds: p.at("songs").arr.compactMap(\.str), createdAt: updated, updatedAt: updated,
+                                deleted: p.at("deleted").bool ?? false, dirty: false)
+        }
+        let remoteSaved: [SavedItem] = answer.at("saved").arr.compactMap { s in
+            guard let id = s.at("id").str, let at = s.at("at").int64, let kind = s.at("kind").str else { return nil }
+            let d = s.at("data")
+            if kind == "album" {
+                return SavedItem(kind: kind, id: id, title: d.at("title").str ?? "",
+                                 subtitle: (d.at("artists").str ?? "").replacingOccurrences(of: Self.sep, with: ", "),
+                                 year: d.at("year").str, thumbnail: d.at("thumbnail").str, at: at, deleted: !(s.at("saved").bool ?? false), dirty: false)
+            }
+            return SavedItem(kind: kind, id: id, title: d.at("name").str ?? "", subtitle: "Artist", year: nil,
+                             thumbnail: d.at("thumbnail").str, at: at, deleted: !(s.at("saved").bool ?? false), dirty: false)
+        }
+        library.applyRemote(songs: remoteSongs, likes: remoteLikes, plays: remotePlays, playlists: remoteLists, saved: remoteSaved)
+        if let c = answer.at("cursor").int64 { cursor = c }
+        return answer.at("more").bool == true || plays.count >= 1500
+    }
+}
+
+/// A JSON value, or JSON null.
+func orNull(_ value: Any?) -> Any { value ?? NSNull() }
