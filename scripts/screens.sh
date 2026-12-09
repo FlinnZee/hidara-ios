@@ -4,7 +4,7 @@
 set -u
 UDID="$1"
 SCREENS="${2:-}"
-[ -z "$SCREENS" ] && SCREENS="home"
+[ -z "$SCREENS" ] && SCREENS="home search nowplaying lyrics queue album artist library home settings"
 BUNDLE=com.nimaa.hidara
 mkdir -p shots
 i=1
@@ -13,8 +13,10 @@ for s in $SCREENS; do
   xcrun simctl launch "$UDID" "$BUNDLE" -screen "$s" || true
   # Network-backed screens need time to load (search, playback, lyrics).
   case "$s" in
-    home|settings|library) sleep 8 ;;
-    *) sleep 20 ;;
+    home|settings|library) sleep 10 ;;
+    lyrics) sleep 34 ;;
+    nowplaying|queue) sleep 26 ;;
+    *) sleep 16 ;;
   esac
   xcrun simctl io "$UDID" screenshot "shots/$(printf '%02d' $i)-$s.png" || true
   i=$((i+1))

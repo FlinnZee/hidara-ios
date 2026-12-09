@@ -1,0 +1,59 @@
+import SwiftUI
+
+/// Opens a screen from a launch argument, so CI can take a screenshot of it:
+/// `xcrun simctl launch booted com.nimaa.hidara -screen nowplaying`.
+@MainActor
+enum DemoRoute {
+    static let query = "Blinding Lights The Weeknd"
+
+    static func run(_ router: Router) {
+        guard let screen = UserDefaults.standard.string(forKey: "screen") else { return }
+        log.info("demo route \(screen, privacy: .public)")
+        Task {
+            switch screen {
+            case "search":
+                router.tab = .search
+                try? await Task.sleep(for: .milliseconds(600))
+                router.pendingSearch = "Daft Punk"
+            case "library":
+                router.tab = .library
+            case "settings":
+                router.tab = .library
+                router.library = [.settings]
+            case "liked":
+                router.tab = .library
+                router.library = [.liked]
+            case "album":
+                guard let page = try? await YouTubeMusic.shared.search("Random Access Memories", filter: .albums) else { return }
+                let items = (page.top.map { [$0] } ?? []) + page.shelves.flatMap(\.items)
+                for item in items {
+                    if case .album(let a) = item { router.home = [.album(a.id)]; break }
+                }
+            case "artist":
+                guard let page = try? await YouTubeMusic.shared.search("The Weeknd", filter: .artists) else { return }
+                let items = (page.top.map { [$0] } ?? []) + page.shelves.flatMap(\.items)
+                for item in items {
+                    if case .artist(let a) = item { router.home = [.artist(a.id)]; break }
+                }
+            case "nowplaying", "lyrics", "queue":
+                guard let page = try? await YouTubeMusic.shared.search(query, filter: .songs),
+                      let song = (page.shelves.flatMap(\.items).compactMap(\.song).first ?? page.top?.song) else { return }
+                Player.shared.play([song])
+                Library.shared.toggleLike(song)
+                router.mode = screen == "lyrics" ? .lyrics : screen == "queue" ? .queue : .cover
+                router.nowPlaying = true
+                if screen == "lyrics" {
+                    // Into the song, so a sung line is lit
+                    try? await Task.sleep(for: .seconds(9))
+                    Player.shared.seek(to: 62)
+                }
+            case "mini":
+                guard let page = try? await YouTubeMusic.shared.search("Get Lucky Daft Punk", filter: .songs),
+                      let song = page.shelves.flatMap(\.items).compactMap(\.song).first else { return }
+                Player.shared.play([song])
+            default:
+                break
+            }
+        }
+    }
+}

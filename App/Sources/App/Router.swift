@@ -1,0 +1,30 @@
+import Observation
+import SwiftUI
+
+enum AppTab: Hashable { case home, search, library }
+enum NowPlayingMode: Hashable { case cover, lyrics, queue }
+
+/// Where the person is: the tab, each tab's page stack, and Now Playing.
+@MainActor
+@Observable
+final class Router {
+    var tab: AppTab = .home
+    var home: [Route] = []
+    var search: [Route] = []
+    var library: [Route] = []
+    var nowPlaying = false
+    var mode: NowPlayingMode = .cover
+    var searchText = ""
+    /// Set to run a search from outside the search field (demo routes, "Search music").
+    var pendingSearch: String?
+
+    /// Opens a page on the current tab (and closes Now Playing first, when it's open).
+    func open(_ route: Route) {
+        nowPlaying = false
+        switch tab {
+        case .home: home.append(route)
+        case .search: search.append(route)
+        case .library: library.append(route)
+        }
+    }
+}

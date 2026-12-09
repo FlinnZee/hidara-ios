@@ -1,0 +1,59 @@
+import SwiftUI
+
+struct RootView: View {
+    @State private var router = Router()
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        @Bindable var router = router
+        TabView(selection: $router.tab) {
+            Tab("Home", systemImage: "house.fill", value: AppTab.home) {
+                NavigationStack(path: $router.home) { HomeView().withRoutes() }
+            }
+            Tab("Library", systemImage: "square.stack.fill", value: AppTab.library) {
+                NavigationStack(path: $router.library) { LibraryView().withRoutes() }
+            }
+            Tab(value: AppTab.search, role: .search) {
+                NavigationStack(path: $router.search) { SearchView().withRoutes() }
+            }
+        }
+        .tint(Theme.accent)
+        .modifier(PlayerAccessory())
+        .sheet(isPresented: $router.nowPlaying) {
+            NowPlayingView()
+                .presentationDragIndicator(.hidden)
+                .presentationBackground(.black)
+        }
+        .environment(router)
+        .preferredColorScheme(.dark)
+        .onChange(of: phase) { _, now in if now == .active { Cloud.shared.resumed() } }
+        .task { DemoRoute.run(router) }
+    }
+}
+
+private extension View {
+    func withRoutes() -> some View {
+        navigationDestination(for: Route.self) { RouteView(route: $0) }
+    }
+}
+
+/// The mini player: the tab bar's bottom accessory on iOS 26 (it rides the Liquid Glass bar and
+/// shrinks into it while scrolling), a glass pill above the tab bar before that.
+private struct PlayerAccessory: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .tabBarMinimizeBehavior(.onScrollDown)
+                .tabViewBottomAccessory { MiniPlayer(inAccessory: true) }
+        } else {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                if Player.shared.current != nil {
+                    MiniPlayer()
+                        .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 54)
+                }
+            }
+        }
+    }
+}
