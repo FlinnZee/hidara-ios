@@ -13,6 +13,7 @@ enum Route: Hashable {
     case mix(String)
     case category(String, String?, String)
     case moods
+    case localMusic
     case person(String)
     case community
     case members

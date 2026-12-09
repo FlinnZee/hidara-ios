@@ -59,6 +59,8 @@ struct ChatMessage: Identifiable, Hashable {
     var reactions: [String: [String]]
     var at: Int64
     var hasVoice: Bool
+    var voiceKey: String? = nil
+    var voiceMs: Int = 0
     /// Pictures and a link card, on posts from hidara.
     var images: [URL] = []
     var link: LinkCard? = nil
@@ -222,6 +224,7 @@ final class Social {
         return ChatMessage(id: id, conv: conv, from: from, kind: m.at("kind").str ?? "text", body: m.at("body").str ?? "",
                            song: Cloud.shared.songFrom(m.at("song")), reply: quote, reactions: reactions, at: m.at("at").int64 ?? 0,
                            hasVoice: m.at("voice").exists,
+                           voiceKey: m.at("voice", "key").str, voiceMs: m.at("voice", "ms").int ?? 0,
                            images: m.at("attach", "images").arr.compactMap { $0.at("key").str }.compactMap { URL(string: CloudAPI.base + "/v1/" + $0) },
                            link: Self.linkOf(m.at("attach", "link")))
     }
@@ -308,6 +311,17 @@ final class Social {
 
     func unsend(_ msg: ChatMessage) { send(["t": "del", "id": msg.id]) }
 
+    /// A voice message's audio, kept in the cache folder.
+    func voiceFile(_ key: String) async -> URL? {
+        let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("voice-" + stableKey(key))
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+        guard let token = Cloud.shared.token,
+              case let (data, status)? = try? await HTTP.get(URL(string: CloudAPI.base + "/v1/" + key)!, headers: ["Authorization": "Bearer \(token)"]),
+              status == 200 else { return nil }
+        try? data.write(to: file)
+        return file
+    }
+
     func react(_ msg: ChatMessage, emoji: String) { send(["t": "react", "id": msg.id, "emoji": emoji]) }
 
     func typingIn(_ conv: String) {
@@ -370,7 +384,7 @@ final class Social {
 
     /// What's playing here, for friends (only when the person shares it).
     func nowPlaying(_ song: Song?, playing: Bool) {
-        guard AppSettings.shared.sharePresence else { return }
+        guard AppSettings.shared.sharePresence, !(song?.id.hasPrefix(LocalMusic.prefix) ?? false) else { return }
         guard lastNp.0 != song?.id || lastNp.1 != playing else { return }
         lastNp = (song?.id, playing)
         let s: Any = song.map { ["id": $0.id, "data": Cloud.shared.songData($0)] as JSONObject } ?? NSNull()

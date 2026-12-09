@@ -38,7 +38,7 @@ final class Handoff {
 
     /// Tell the account what's playing here. Cheap to call often: sends are spaced out and the latest wins.
     func push(_ song: Song, positionMs: Int64, playing: Bool) {
-        guard Cloud.shared.signedIn else { return }
+        guard Cloud.shared.signedIn, !song.id.hasPrefix(LocalMusic.prefix) else { return }
         pending = [
             // The account server knows "android" and "desktop"; an iPhone is a phone
             "device": ["id": deviceId, "name": deviceName, "kind": "android"] as JSONObject,

@@ -278,9 +278,14 @@ final class Cloud {
 
     /// One exchange; true when there is more to send or fetch.
     private func round(_ token: String) async throws -> Bool {
-        let likes = library.dirtyLikes
-        let plays = library.unpushedPlays(limit: 1500)
-        let playlists = library.dirtyPlaylists
+        // Files on this phone mean nothing elsewhere
+        let likes = library.dirtyLikes.filter { !$0.0.hasPrefix(LocalMusic.prefix) }
+        let plays = library.unpushedPlays(limit: 1500).filter { !$0.songId.hasPrefix(LocalMusic.prefix) }
+        let playlists = library.dirtyPlaylists.map { p -> UserPlaylist in
+            var copy = p
+            copy.songIds = p.songIds.filter { !$0.hasPrefix(LocalMusic.prefix) }
+            return copy
+        }
         let saved = library.dirtySaved
         var ids: [String] = []
         var seen = Set<String>()

@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// A conversation: a friend's DMs or a community channel. Bubbles, replies, reactions, songs.
@@ -11,6 +12,7 @@ struct ChatView: View {
     @State private var bottomVisible = true
     @State private var more = true
     @State private var reportMessage: ChatMessage?
+    @State private var mentionPeople: [Person] = []
     @FocusState private var typing: Bool
 
     private static let emoji = ["❤️", "🔥", "😂", "😮", "😢", "👍"]
@@ -70,6 +72,12 @@ struct ChatView: View {
             social.markRead(conv)
         }
         .sheet(item: $reportMessage) { m in ReportSheet(target: m.from.id, messageId: m.id) }
+        .task(id: draft) {
+            // "@na" at the end of a community message: people whose @name starts that way
+            guard conv.hasPrefix("ch:"), let typed = draft.regexFirst(#"@([\w.]{1,20})$"#) else { mentionPeople = []; return }
+            try? await Task.sleep(for: .milliseconds(250))
+            mentionPeople = Array(await Social.shared.members(typed).filter { $0.handle != nil }.prefix(6))
+        }
         .alert("Not sent", isPresented: Binding(get: { social.lastError != nil }, set: { if !$0 { social.lastError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(social.lastError ?? "") }
@@ -124,8 +132,8 @@ struct ChatView: View {
                             }
                         }
                     }
-                    if msg.hasVoice {
-                        Label("Voice message", systemImage: "waveform").font(Theme.font(14, .medium)).opacity(0.8)
+                    if msg.hasVoice, let key = msg.voiceKey {
+                        VoiceNote(key: key, ms: msg.voiceMs)
                     }
                     if !msg.body.isEmpty { Text(msg.body).font(Theme.font(16)).textSelection(.enabled) }
                 }
@@ -183,6 +191,29 @@ struct ChatView: View {
                     Button { replyTo = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.fg2) }
                 }
                 .padding(.horizontal, 16)
+            }
+            if !mentionPeople.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(mentionPeople) { p in
+                            Button {
+                                if let range = draft.range(of: #"@[\w.]*$"#, options: .regularExpression), let h = p.handle {
+                                    draft.replaceSubrange(range, with: "@" + h + " ")
+                                }
+                                mentionPeople = []
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Avatar(person: p, size: 24)
+                                    Text("@" + (p.handle ?? p.name)).font(Theme.font(14, .medium))
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                            }
+                            .buttonStyle(.plain)
+                            .glass(Capsule(), interactive: true)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
             }
             if channel?.readOnly == true {
                 Text("Only hidara posts here.").font(Theme.caption).foregroundStyle(Theme.fg2).padding(12)
@@ -297,5 +328,38 @@ struct MembersView: View {
         .navigationTitle("Members")
         .searchable(text: $query)
         .task(id: query) { people = await Social.shared.members(query) }
+    }
+}
+
+/// A voice message: plays only when tapped, mixed over the music so the song never stops.
+struct VoiceNote: View {
+    let key: String
+    let ms: Int
+    @State private var player: AVAudioPlayer?
+    @State private var playing = false
+    @State private var loading = false
+
+    var body: some View {
+        Button {
+            if playing { player?.stop(); playing = false; return }
+            loading = true
+            Task {
+                defer { loading = false }
+                guard let file = await Social.shared.voiceFile(key), let p = try? AVAudioPlayer(contentsOf: file) else { return }
+                player = p
+                p.play()
+                playing = true
+                try? await Task.sleep(for: .seconds(p.duration + 0.2))
+                playing = false
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if loading { ProgressView().controlSize(.small) } else { Image(systemName: playing ? "stop.fill" : "play.fill") }
+                Image(systemName: "waveform")
+                Text(formatTime(Double(ms) / 1000)).monospacedDigit()
+            }
+            .font(Theme.font(14, .medium))
+        }
+        .buttonStyle(.plain)
     }
 }

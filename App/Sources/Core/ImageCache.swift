@@ -26,6 +26,7 @@ actor ImageCache {
         if let task = running[url] { return await task.value }
         let file = folder.appendingPathComponent(stableKey(url.absoluteString) + ".img")
         let task = Task.detached(priority: .userInitiated) { () -> UIImage? in
+            if url.isFileURL { return (try? Data(contentsOf: url)).flatMap(UIImage.init(data:)) }
             if let data = try? Data(contentsOf: file), let image = UIImage(data: data) { return image.preparingForDisplay() ?? image }
             guard case let (data, status)? = try? await HTTP.get(url), (200..<300).contains(status), let image = UIImage(data: data) else { return nil }
             try? data.write(to: file, options: .atomic)

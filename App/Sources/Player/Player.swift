@@ -254,7 +254,7 @@ final class Player {
         error = nil
         via = nil
         updateNowPlaying()
-        if let file = Downloads.shared.localURL(song.id) {
+        if let file = LocalMusic.shared.url(song.id) ?? Downloads.shared.localURL(song.id) {
             start(ResolvedStream(videoId: song.id, url: file, mimeType: "audio/mp4", kbps: 0, expiresAt: .distantFuture,
                                  durationMs: song.durationMs ?? 0, headers: [:], via: "download"), song: song, autoplay: autoplay)
             return
@@ -323,7 +323,7 @@ final class Player {
         Scrobbler.shared.nowPlaying(song)
         Social.shared.nowPlaying(song, playing: autoplay)
         Mixes.shared.songStarted()
-        if stream.via != "download" { YouTubeAccount.shared.reportPlay(song) }
+        if stream.via != "download" && !song.id.hasPrefix(LocalMusic.prefix) { YouTubeAccount.shared.reportPlay(song) }
         Handoff.shared.push(song, positionMs: 0, playing: autoplay)
         lastHandoff = Date()
     }
