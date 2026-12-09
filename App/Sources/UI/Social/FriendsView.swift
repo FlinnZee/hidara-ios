@@ -207,7 +207,7 @@ private struct FriendsHome: View {
                     }
                     .padding(.bottom, 22)
                 }
-                JamShelf().padding(.bottom, 22)
+                JamShelf()
                 CommunityCard().padding(.bottom, 22)
                 if !chats.isEmpty {
                     SocialGroup(header: "Chats") {
