@@ -142,50 +142,9 @@ struct SongListPage: View {
             }
             .padding(.bottom, 24)
         }
+        .underTheBar((cover ?? songs.first?.thumbnail) != nil)
         .background(Theme.bg0)
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-/// A page's head: cover, title, and the Play and Shuffle buttons.
-struct PageHeader: View {
-    let title: String
-    let subtitle: String?
-    let cover: String?
-    let songs: [Song]
-    var round = false
-    var extra: AnyView? = nil
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Artwork(url: cover, cornerRadius: round ? 110 : 14, placeholder: round ? "person.fill" : "music.note.list")
-                .frame(width: 220, height: 220)
-                .shadow(color: .black.opacity(0.5), radius: 20, y: 10)
-            VStack(spacing: 4) {
-                Text(title).font(Theme.font(24, .heavy)).multilineTextAlignment(.center).foregroundStyle(Theme.fg0)
-                if let subtitle { Text(subtitle).font(Theme.font(15, .medium)).foregroundStyle(Theme.accent).multilineTextAlignment(.center).lineLimit(2) }
-            }
-            GlassGroup(spacing: 12) {
-                HStack(spacing: 12) {
-                    Button { Player.shared.play(songs, radio: false) } label: {
-                        Label("Play", systemImage: "play.fill").font(Theme.font(16, .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }
-                    .glassButton(prominent: true).tint(Theme.accent)
-                    Button {
-                        let s = songs.shuffled()
-                        Player.shared.play(s, radio: false)
-                    } label: {
-                        Label("Shuffle", systemImage: "shuffle").font(Theme.font(16, .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }
-                    .glassButton().tint(Theme.fg0)
-                }
-            }
-            .disabled(songs.isEmpty)
-            if let extra { extra }
-        }
-        .padding(.horizontal, Theme.gutter)
-        .padding(.top, 8)
-        .padding(.bottom, 16)
     }
 }
 

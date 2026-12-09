@@ -162,8 +162,12 @@ final class Player {
         if let currentId, let i = queue.firstIndex(where: { $0.id == currentId }) { index = i }
     }
 
+    /// Why shuffle and repeat don't answer in a Jam.
+    static let jamOrder = "A Jam plays its queue in order for everyone. Shuffle and repeat come back when you leave."
+
     func toggleShuffle() {
-        guard let now = current, !JamDriver.shared.active else { return }
+        if JamDriver.shared.active { Social.shared.say(Self.jamOrder); return }
+        guard let now = current else { return }
         if shuffled {
             let rest = original.filter { s in s.id != now.id }
             queue = [now] + rest
@@ -177,7 +181,7 @@ final class Player {
     }
 
     func cycleRepeat() {
-        guard !JamDriver.shared.active else { return }
+        if JamDriver.shared.active { Social.shared.say(Self.jamOrder); return }
         switch repeatMode {
         case .off: repeatMode = .all
         case .all: repeatMode = .one

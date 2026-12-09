@@ -55,7 +55,16 @@ final class Updates {
     var current: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
     var available: Bool { latest.map { $0.compare(current, options: .numeric) == .orderedDescending } ?? false }
 
+    @ObservationIgnored private var checkedAt = Date.distantPast
+
+    /// Asks again when hidara comes back to the screen, at most every 5 minutes.
+    func checkSoon() {
+        guard Date().timeIntervalSince(checkedAt) > 300 else { return }
+        Task { await check() }
+    }
+
     func check() async {
+        checkedAt = Date()
         guard let json = await HTTP.json(URL(string: "https://api.github.com/repos/FlinnZee/hidara-ios/releases/latest")!,
                                          headers: ["Accept": "application/vnd.github+json", "User-Agent": "hidara-ios"]),
               let tag = json.at("tag_name").str else { return }

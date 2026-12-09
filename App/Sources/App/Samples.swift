@@ -116,7 +116,7 @@ enum Samples {
             return JSON([
                 "friends": [friend(maya, lights, now), friend(leo, lucky, now), friend(ravi, nil, now - 3 * 3_600_000), friend(sana, levitating, now - 2 * day)],
                 "incoming": [["id": "u-noor", "name": "Noor", "handle": "noor", "av": 0, "since": NSNumber(value: now)] as JSONObject],
-                "outgoing": [], "blocked": [],
+                "outgoing": [] as [JSONObject], "blocked": [] as [JSONObject],
             ] as JSONObject)
         case "/v1/community":
             var community: JSONObject = [

@@ -40,6 +40,7 @@ struct RootView: View {
                 Cloud.shared.resumed()
                 Handoff.shared.check(playingHere: Player.shared.isPlaying)
                 Social.shared.connect()
+                Updates.shared.checkSoon()
                 Task { await YouTubeAccount.shared.sync() }
             }
             if now == .background {

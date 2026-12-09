@@ -58,9 +58,22 @@ struct NowPlayingView: View {
                         header(song, mode: mode).padding(.top, insets.top + 22)
                     }
                     if mode == .cover {
-                        Capsule().fill(.white.opacity(0.45)).frame(width: 38, height: 5)
-                            .padding(.top, insets.top + 8)
-                            .onTapGesture { router.nowPlaying = false }
+                        VStack(spacing: 10) {
+                            Capsule().fill(.white.opacity(0.45)).frame(width: 38, height: 5)
+                                .onTapGesture { router.nowPlaying = false }
+                            // In a Jam, the way back to its room
+                            if let jam = Social.shared.jams.state {
+                                Button { router.open(.jam) } label: {
+                                    Label("Playing from \(jam.title)", systemImage: "headphones")
+                                        .font(Theme.font(13, .semibold)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
+                                        .padding(.horizontal, 12).padding(.vertical, 6)
+                                        .background(.black.opacity(0.28), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.horizontal, 60)
+                            }
+                        }
+                        .padding(.top, insets.top + 8)
                     }
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)

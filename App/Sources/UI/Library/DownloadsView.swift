@@ -40,6 +40,7 @@ struct DownloadsView: View {
             }
             .padding(.bottom, 24)
         }
+        .underTheBar(songs.first?.thumbnail != nil)
         .background(Theme.bg0)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
