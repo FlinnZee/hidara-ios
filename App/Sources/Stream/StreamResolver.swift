@@ -57,7 +57,8 @@ actor StreamResolver {
         userAgent: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
         extra: ["osName": "Android", "osVersion": "11", "androidSdkVersion": 30])
 
-    static let ladder = [visionOS, androidVR, iosProducer, android]
+    // ANDROID_VR last: its addresses refuse the open-ended ranges AVPlayer asks for
+    static let ladder = [visionOS, iosProducer, android, androidVR]
     static let browserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 
     private var cache: [String: ResolvedStream] = [:]
@@ -201,13 +202,18 @@ actor StreamResolver {
             via: c.name.lowercased())
     }
 
-    /// A candidate must actually serve bytes past the first megabyte before it's trusted.
+    /// A candidate must serve bytes the way AVPlayer asks for them (an open-ended range, from past the
+    /// first megabyte) before it's trusted. Only the answer's status is read; the body is dropped.
     private func probe(_ stream: ResolvedStream) async throws {
         let size = stream.url.absoluteString.regexFirst(#"[?&]clen=(\d+)"#).flatMap(Int64.init) ?? 0
         let at: Int64 = size > 1_100_002 ? 1_100_000 : 0
-        var headers = stream.headers
-        headers["Range"] = "bytes=\(at)-\(at + 1)"
-        let (_, status) = try await HTTP.get(stream.url, headers: headers, session: HTTP.quick)
+        var request = URLRequest(url: stream.url)
+        request.timeoutInterval = 8
+        stream.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+        request.setValue("bytes=\(at)-", forHTTPHeaderField: "Range")
+        let (bytes, response) = try await HTTP.quick.bytes(for: request)
+        bytes.task.cancel()
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 206 || status == 200 else { throw StreamError.unavailable("\(stream.via) stream answered \(status)") }
     }
 }

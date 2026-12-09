@@ -9,8 +9,7 @@ func trace(_ line: String) {
     let stamp = ISO8601DateFormatter().string(from: Date())
     traceQueue.async {
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("hidara-log.txt")
-        let data = Data("\(stamp) \(line)
-".utf8)
+        let data = Data("\(stamp) \(line)\n".utf8)
         if let handle = try? FileHandle(forWritingTo: url) {
             handle.seekToEndOfFile()
             if handle.offsetInFile > 512_000 { handle.truncateFile(atOffset: 0) }
