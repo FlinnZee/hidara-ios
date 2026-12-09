@@ -36,6 +36,12 @@ struct LibraryView: View {
                     }
                 }
 
+                if YouTubeAccount.shared.signedIn && !YouTubeAccount.shared.playlists.isEmpty {
+                    Text("From YouTube Music").font(Theme.headline).padding(.horizontal, Theme.gutter).padding(.top, 24).padding(.bottom, 8)
+                    ForEach(YouTubeAccount.shared.playlists) { p in
+                        ItemRow(item: .playlist(p)) { router.open(.playlist(p.id)) }
+                    }
+                }
                 if !library.savedAlbums.isEmpty {
                     Text("Albums").font(Theme.headline).padding(.horizontal, Theme.gutter).padding(.top, 24).padding(.bottom, 8)
                     ForEach(library.savedAlbums, id: \.id) { a in

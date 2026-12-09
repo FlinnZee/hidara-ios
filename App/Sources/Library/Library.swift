@@ -129,6 +129,7 @@ final class Library {
         likes[song.id] = Like(likedAt: liked ? nil : now, changedAt: now, dirty: true)
         changed()
         Downloads.shared.likeChanged(song, liked: !liked)
+        YouTubeAccount.shared.rate(song, liked: !liked)
     }
 
     // History
@@ -151,11 +152,26 @@ final class Library {
         return newId
     }
 
+    /// A play from somewhere else (YouTube Music's history), at the time it happened.
+    func addPlay(_ song: Song, ms: Int64, source: String, at: Int64) {
+        remember(song)
+        plays.append(Play(id: UUID().uuidString.lowercased(), songId: song.id, at: at, ms: ms, skipped: false, source: source))
+        plays.sort { $0.at < $1.at }
+        changed()
+    }
+
+    /// A like that came from elsewhere (YouTube Music's liked songs), not sent back there.
+    func setLiked(_ song: Song, at: Int64) {
+        remember(song)
+        likes[song.id] = Like(likedAt: at, changedAt: at, dirty: true)
+        changed()
+    }
+
     /// The latest distinct songs played, newest first.
     func recent(limit: Int = 30) -> [Song] {
         var seen = Set<String>()
         var out: [Song] = []
-        for play in plays.reversed() where seen.insert(play.songId).inserted {
+        for play in plays.reversed() where play.source != "ytmusic" && seen.insert(play.songId).inserted {
             if let song = songs[play.songId] { out.append(song) }
             if out.count >= limit { break }
         }

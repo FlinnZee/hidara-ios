@@ -38,6 +38,7 @@ struct SettingsView: View {
                 }
             } header: { Text("Account") }
 
+            YouTubeSection()
             PlaybackSection(showSound: $showSound)
             DownloadsSection()
             ScrobbleSection()
@@ -220,6 +221,59 @@ private struct ScrobbleSection: View {
             if let p = scrobbler.listenBrainzProblem { Text(p).font(Theme.caption).foregroundStyle(Theme.danger) }
         } header: { Text("Scrobbling") } footer: {
             Text("A song counts once half of it, or four minutes, was heard. Last.fm needs an API account: create one at last.fm/api. Your ListenBrainz token is on listenbrainz.org/settings.")
+        }
+    }
+}
+
+private struct YouTubeSection: View {
+    @State private var signingIn = false
+    @State private var profiles: [YtmProfile] = []
+    @State private var picking = false
+
+    var body: some View {
+        @Bindable var ytm = YouTubeAccount.shared
+        Section {
+            if let info = ytm.info, ytm.signedIn {
+                HStack(spacing: 12) {
+                    Artwork(url: info.photo, cornerRadius: 20, placeholder: "person.fill").frame(width: 40, height: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(info.name).font(Theme.font(16, .semibold))
+                        if let h = info.handle { Text(h).font(Theme.caption).foregroundStyle(Theme.fg2) }
+                    }
+                }
+                Button("Switch profile") {
+                    Task { profiles = await ytm.profiles(); picking = true }
+                }
+                Toggle("Count plays from your other devices", isOn: $ytm.countElsewhere)
+                Toggle("Keep likes in step", isOn: $ytm.syncLikes)
+                Toggle("Add hidara plays to your history", isOn: $ytm.reportPlays)
+                Button {
+                    Task { await ytm.sync() }
+                } label: {
+                    HStack {
+                        Text("Sync now")
+                        Spacer()
+                        if ytm.syncing { ProgressView() } else if let at = ytm.lastSync { Text(at, style: .relative).foregroundStyle(Theme.fg2) }
+                    }
+                }
+                if let p = ytm.problem { Text(p).font(Theme.caption).foregroundStyle(Theme.danger) }
+                Button("Sign out of YouTube Music", role: .destructive) { ytm.signOut() }
+            } else {
+                Button { signingIn = true } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Connect YouTube Music").font(Theme.font(17, .semibold)).foregroundStyle(Theme.accent)
+                        Text("Your own Home, liked songs and playlists, and plays from your other devices counted in Wrapped.")
+                            .font(Theme.caption).foregroundStyle(Theme.fg1)
+                    }
+                }
+                if let p = ytm.problem { Text(p).font(Theme.caption).foregroundStyle(Theme.danger) }
+            }
+        } header: { Text("YouTube Music") }
+        .sheet(isPresented: $signingIn) { YouTubeSignInView() }
+        .confirmationDialog("Use YouTube Music as", isPresented: $picking, titleVisibility: .visible) {
+            ForEach(profiles) { p in
+                Button(p.selected ? "\(p.name) (in use)" : p.name) { Task { _ = await ytm.use(p) } }
+            }
         }
     }
 }

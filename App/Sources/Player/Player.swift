@@ -301,6 +301,7 @@ final class Player {
         if fadeInNext { fadeInNext = false; runCrossfade() }
         Scrobbler.shared.nowPlaying(song)
         Mixes.shared.songStarted()
+        if stream.via != "download" { YouTubeAccount.shared.reportPlay(song) }
         Handoff.shared.push(song, positionMs: 0, playing: autoplay)
         lastHandoff = Date()
     }
