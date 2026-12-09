@@ -499,7 +499,7 @@ struct JamInviteSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground { JamField(cover: jam?.current?.song.thumbnail) }
         .preferredColorScheme(.dark)
-        .task { if !social.friendsLoaded { try? await social.refreshFriends() } }
+        .task { if !social.friendsLoaded { _ = try? await social.refreshFriends() } }
         .onChange(of: jam == nil) { _, over in if over { dismiss() } }
     }
 

@@ -178,7 +178,7 @@ private struct FriendsHome: View {
         let friends = social.friends
         let listening = friends.filter { entry in
             guard let p = social.presence[entry.person.id] else { return false }
-            return p.online && p.playing && p.song != null
+            return p.online && p.playing && p.song != nil
         }
         let chats = Array(social.privateChats.prefix(8))
         ScrollView {

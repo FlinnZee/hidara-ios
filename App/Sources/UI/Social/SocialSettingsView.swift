@@ -27,7 +27,7 @@ struct SocialSettingsView: View {
         .navigationTitle("Friends and chat")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            try? await Social.shared.refreshFriends()
+            _ = try? await Social.shared.refreshFriends()
             alertsDenied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
         }
         .sheet(isPresented: $editingHandle) {
