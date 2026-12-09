@@ -27,7 +27,7 @@ actor ImageCache {
         let file = folder.appendingPathComponent(stableKey(url.absoluteString) + ".img")
         let task = Task.detached(priority: .userInitiated) { () -> UIImage? in
             if let data = try? Data(contentsOf: file), let image = UIImage(data: data) { return image.preparingForDisplay() ?? image }
-            guard let (data, status) = try? await HTTP.get(url), (200..<300).contains(status), let image = UIImage(data: data) else { return nil }
+            guard case let (data, status)? = try? await HTTP.get(url), (200..<300).contains(status), let image = UIImage(data: data) else { return nil }
             try? data.write(to: file, options: .atomic)
             return image.preparingForDisplay() ?? image
         }
@@ -48,15 +48,17 @@ struct Artwork: View {
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
-            Rectangle().fill(Theme.bg2)
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Image(systemName: placeholder).font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.fg3)
+        // The image fills whatever frame it's given; it never decides the size itself
+        Rectangle().fill(Theme.bg2)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Image(systemName: placeholder).font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.fg3)
+                }
             }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .task(id: url) {
             guard let url, let u = URL(string: url) else { image = nil; return }
             if let hit = ImageCache.shared.memoryHit(u) { image = hit; return }

@@ -88,7 +88,7 @@ final class YouTubeMusic: @unchecked Sendable {
             return ArtistRef(name: name, id: run.at("navigationEndpoint", "browseEndpoint", "browseId").str)
         }
         let subtitle = header.at("subtitle").text ?? ""
-        let year = subtitle.firstMatch(#"\b((?:19|20)\d{2})\b"#)
+        let year = subtitle.regexFirst(#"\b((?:19|20)\d{2})\b"#)
         var thumbs = header.at("thumbnail", "musicThumbnailRenderer", "thumbnail", "thumbnails")
         if !thumbs.exists { thumbs = header.find("thumbnails") }
         let cover = Parse.thumbnail(thumbs)

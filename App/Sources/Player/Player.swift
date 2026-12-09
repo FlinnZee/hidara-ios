@@ -26,7 +26,7 @@ final class Player {
     var current: Song? { queue.indices.contains(index) ? queue[index] : nil }
     var upNext: [Song] { queue.indices.contains(index + 1) ? Array(queue[(index + 1)...]) : [] }
 
-    @ObservationIgnored private let player = AVPlayer()
+    private let player = AVPlayer()
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
@@ -223,6 +223,7 @@ final class Player {
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 30
         via = stream.via
+        trace("start \(song.id) \(song.title) via \(stream.via)")
         if stream.durationMs > 0 { duration = Double(stream.durationMs) / 1000 }
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             let status = item.status
@@ -231,11 +232,13 @@ final class Player {
                 guard let self, self.player.currentItem === item else { return }
                 switch status {
                 case .readyToPlay:
+                    trace("ready \(song.id)")
                     self.isLoading = false
                     let seconds = item.asset.duration.seconds
                     if seconds.isFinite, seconds > 0 { self.duration = seconds }
                     self.updateNowPlaying()
                 case .failed:
+                    trace("item failed \(song.id): \(message ?? "")")
                     self.itemFailed(song, message: message ?? "Playback failed")
                 default: break
                 }
@@ -277,7 +280,7 @@ final class Player {
         isLoading = false
         isPlaying = false
         error = message
-        log.error("can't play \(song.id, privacy: .public): \(message, privacy: .public)")
+        trace("can't play \(song.id): \(message)")
         updateNowPlaying()
         // Carry on with the rest of the queue rather than stopping the music
         if index + 1 < queue.count {
@@ -330,6 +333,7 @@ final class Player {
             if delta > 0, delta < 2 { listenedMs += Int64(delta * 1000) }
             if isLoading { isLoading = false }
         }
+        if Int(seconds) / 10 != Int(lastTick) / 10, isPlaying { trace("playing \(current?.id ?? "") at \(Int(seconds)) s, rate \(player.rate)") }
         lastTick = seconds
         clock.time = seconds
     }

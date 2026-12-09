@@ -248,7 +248,7 @@ final class Cloud {
         let saved = library.dirtySaved
         var ids: [String] = []
         var seen = Set<String>()
-        for id in likes.map(\.0) + plays.map(\.songId) + playlists.flatMap(\.songIds) where seen.insert(id).inserted { ids.append(id) }
+        for id in likes.map { $0.0 } + plays.map(\.songId) + playlists.flatMap(\.songIds) where seen.insert(id).inserted { ids.append(id) }
         let songs = ids.compactMap { library.song($0) }
 
         let body: JSONObject = [

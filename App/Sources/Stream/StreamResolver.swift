@@ -116,11 +116,11 @@ actor StreamResolver {
                 try await probe(stream)
                 if winner != client.name { winner = client.name; winnerAt = Date() }
                 allFailedAt = .distantPast
-                log.info("stream \(videoId, privacy: .public) via \(stream.via, privacy: .public) \(stream.kbps) kbps \(stream.mimeType, privacy: .public)")
+                trace("stream \(videoId) via \(stream.via) \(stream.kbps) kbps \(stream.mimeType)")
                 return stream
             } catch {
                 last = error
-                log.info("route \(client.name, privacy: .public)\(fresh ? " (fresh)" : "", privacy: .public): \(error.localizedDescription, privacy: .public)")
+                trace("route \(client.name)\(fresh ? " (fresh)" : ""): \(error.localizedDescription)")
                 if case StreamError.botCheck = error { botCheck = true }
             }
         }
@@ -131,21 +131,22 @@ actor StreamResolver {
     }
 
     private func jioSaavn(_ videoId: String) async -> ResolvedStream? {
-        guard let (title, artist) = info[videoId] else { return nil }
+        guard let pair = info[videoId] else { return nil }
+        let (title, artist) = pair
         guard let found = await JioSaavn.resolve(title: title, artist: artist) else { return nil }
         let stream = ResolvedStream(videoId: videoId, url: found.url, mimeType: "audio/mp4", kbps: found.kbps ?? 320,
                                     expiresAt: Date().addingTimeInterval(86_400), durationMs: 0, headers: [:], via: "jiosaavn")
         do { try await probe(stream) } catch { return nil }
-        log.info("stream \(videoId, privacy: .public) via jiosaavn")
+        trace("stream \(videoId) via jiosaavn")
         return stream
     }
 
     /// A visitor id from YouTube itself, cached for a few hours.
     private func visitorId(fresh: Bool = false) async -> String? {
         if !fresh, let v = visitor, Date().timeIntervalSince(visitorAt) < 6 * 3600 { return v }
-        guard let (data, _) = try? await HTTP.get(URL(string: "https://www.youtube.com/sw.js_data")!, headers: ["User-Agent": Self.browserAgent]),
+        guard case let (data, _)? = try? await HTTP.get(URL(string: "https://www.youtube.com/sw.js_data")!, headers: ["User-Agent": Self.browserAgent]),
               let text = String(data: data, encoding: .utf8),
-              let id = text.firstMatch(#""(Cg[A-Za-z0-9_%-]{20,})""#) else { return visitor }
+              let id = text.regexFirst(#""(Cg[A-Za-z0-9_%-]{20,})""#) else { return visitor }
         visitor = id
         visitorAt = Date()
         return id
@@ -189,7 +190,7 @@ actor StreamResolver {
             throw StreamError.unavailable("\(c.name): no MP4 audio")
         }
         let duration = chosen.at("approxDurationMs").int64 ?? ((response.at("videoDetails", "lengthSeconds").int64 ?? 0) * 1000)
-        let expire = urlText.firstMatch(#"[?&]expire=(\d+)"#).flatMap(Double.init).map { Date(timeIntervalSince1970: $0) }
+        let expire = urlText.regexFirst(#"[?&]expire=(\d+)"#).flatMap(Double.init).map { Date(timeIntervalSince1970: $0) }
             ?? Date().addingTimeInterval(5 * 3600)
         return ResolvedStream(
             videoId: videoId, url: url,
@@ -202,7 +203,7 @@ actor StreamResolver {
 
     /// A candidate must actually serve bytes past the first megabyte before it's trusted.
     private func probe(_ stream: ResolvedStream) async throws {
-        let size = stream.url.absoluteString.firstMatch(#"[?&]clen=(\d+)"#).flatMap(Int64.init) ?? 0
+        let size = stream.url.absoluteString.regexFirst(#"[?&]clen=(\d+)"#).flatMap(Int64.init) ?? 0
         let at: Int64 = size > 1_100_002 ? 1_100_000 : 0
         var headers = stream.headers
         headers["Range"] = "bytes=\(at)-\(at + 1)"

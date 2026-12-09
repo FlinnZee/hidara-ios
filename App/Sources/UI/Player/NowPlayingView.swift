@@ -47,7 +47,9 @@ struct NowPlayingView: View {
             LinearGradient(colors: colors.isEmpty ? [Theme.bg2, .black] : colors + [.black], startPoint: .top, endPoint: .bottom)
                 .opacity(0.95)
             if let coverImage {
-                Image(uiImage: coverImage).resizable().scaledToFill().blur(radius: 80).opacity(0.35).clipped()
+                Color.clear
+                    .overlay { Image(uiImage: coverImage).resizable().scaledToFill().blur(radius: 80).opacity(0.35) }
+                    .clipped()
             }
             LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
         }

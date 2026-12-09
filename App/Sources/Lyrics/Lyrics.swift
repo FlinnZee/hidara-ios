@@ -29,7 +29,7 @@ enum Lrc {
     }
 
     static func parse(_ source: String, duration: Double?) -> [LyricLine] {
-        let offsetMs = source.firstMatch(#"(?m)^\[offset:\s*([+-]?\d+)\s*\]"#, options: .caseInsensitive).flatMap(Double.init) ?? 0
+        let offsetMs = source.regexFirst(#"(?m)^\[offset:\s*([+-]?\d+)\s*\]"#, options: .caseInsensitive).flatMap(Double.init) ?? 0
         guard let stamp = try? NSRegularExpression(pattern: time) else { return [] }
         var raw: [(Double, String)] = []
         for line in source.components(separatedBy: .newlines) {
@@ -37,7 +37,7 @@ enum Lrc {
             let marks = stamp.matches(in: line, range: NSRange(location: 0, length: ns.length))
             guard let lastMark = marks.last else { continue }
             var body = ns.substring(from: lastMark.range.location + lastMark.range.length)
-            body = body.replacing(#"<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>"#, with: "").replacing(#"\s+"#, with: " ").trimmed
+            body = body.regexReplace(#"<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>"#, with: "").regexReplace(#"\s+"#, with: " ").trimmed
             for m in marks {
                 let start = max(0, seconds(ns.substring(with: m.range(at: 1)), ns.substring(with: m.range(at: 2))) - offsetMs / 1000)
                 raw.append((start, body))
@@ -63,10 +63,10 @@ enum Lrc {
     /// Strip decorations that never appear in lyric databases' track names.
     static func cleanTitle(_ title: String) -> String {
         title
-            .replacing(#"\s*[(\[]\s*(feat\.?|ft\.?|with)\s[^)\]]*[)\]]"#, with: "", options: .caseInsensitive)
-            .replacing(#"\s*[(\[][^)\]]*(official|video|audio|lyrics?|visualizer|remaster(ed)?|mono|stereo)[^)\]]*[)\]]"#, with: "", options: .caseInsensitive)
-            .replacing(#"\s+-\s+(\d{4}\s+)?remaster(ed)?.*$"#, with: "", options: .caseInsensitive)
-            .replacing(#"\s+-\s+(single|radio) (version|edit)$"#, with: "", options: .caseInsensitive)
+            .regexReplace(#"\s*[(\[]\s*(feat\.?|ft\.?|with)\s[^)\]]*[)\]]"#, with: "", options: .caseInsensitive)
+            .regexReplace(#"\s*[(\[][^)\]]*(official|video|audio|lyrics?|visualizer|remaster(ed)?|mono|stereo)[^)\]]*[)\]]"#, with: "", options: .caseInsensitive)
+            .regexReplace(#"\s+-\s+(\d{4}\s+)?remaster(ed)?.*$"#, with: "", options: .caseInsensitive)
+            .regexReplace(#"\s+-\s+(single|radio) (version|edit)$"#, with: "", options: .caseInsensitive)
             .trimmed
     }
 }

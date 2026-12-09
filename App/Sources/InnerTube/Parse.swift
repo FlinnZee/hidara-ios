@@ -15,10 +15,10 @@ enum Parse {
 
     static func upscale(_ url: String, size: Int = 544) -> String {
         if url.contains("googleusercontent.com") || url.contains("ggpht.com") {
-            return url.replacing(#"=w\d+-h\d+.*$"#, with: "=w\(size)-h\(size)-l90-rj")
+            return url.regexReplace(#"=w\d+-h\d+.*$"#, with: "=w\(size)-h\(size)-l90-rj")
         }
         if url.contains("i.ytimg.com") {
-            if let id = url.firstMatch(#"/vi(?:_webp)?/([^/]+)/"#) { return "https://i.ytimg.com/vi/\(id)/hq720.jpg" }
+            if let id = url.regexFirst(#"/vi(?:_webp)?/([^/]+)/"#) { return "https://i.ytimg.com/vi/\(id)/hq720.jpg" }
             return url.components(separatedBy: "?").first ?? url
         }
         return url
@@ -28,14 +28,14 @@ enum Parse {
     static func artistsOrFromTitle(_ title: String, _ artists: [ArtistRef]) -> [ArtistRef] {
         let meaningful = artists.filter { a in a.name.filter { $0.isLetter || $0.isNumber }.count >= 2 }
         if !meaningful.isEmpty { return artists }
-        guard let named = title.firstMatch(#"^\s*(.+?)\s+[-–—~|]\s+\S"#)?.trimmed,
+        guard let named = title.regexFirst(#"^\s*(.+?)\s+[-–—~|]\s+\S"#)?.trimmed,
               named.filter({ $0.isLetter || $0.isNumber }).count >= 2, named.count <= 60 else { return artists }
-        return named.replacing(#"\s*(?:,|&|\bx\b|\bfeat\.|\bft\.)\s*"#, with: "\u{1}", options: .caseInsensitive)
+        return named.regexReplace(#"\s*(?:,|&|\bx\b|\bfeat\.|\bft\.)\s*"#, with: "\u{1}", options: .caseInsensitive)
             .components(separatedBy: "\u{1}").map(\.trimmed).filter { !$0.isEmpty }.map { ArtistRef(name: $0) }
     }
 
     static func durationMs(_ text: String?) -> Int64? {
-        guard let text, text.matches(durationPattern) else { return nil }
+        guard let text, text.regexMatches(durationPattern) else { return nil }
         return text.split(separator: ":").reduce(Int64(0)) { $0 * 60 + (Int64($1) ?? 0) } * 1000
     }
 
@@ -72,9 +72,9 @@ enum Parse {
                 }
             } else if let album = ids.first(where: { $0.hasPrefix("MPREb") }) {
                 line.album = AlbumRef(title: text, id: album)
-            } else if text.matches(durationPattern) {
+            } else if text.regexMatches(durationPattern) {
                 line.durationMs = durationMs(text)
-            } else if text.matches(#"^\d{4}$"#) {
+            } else if text.regexMatches(#"^\d{4}$"#) {
                 line.year = text
             } else if typeLabels.contains(text) || text.hasSuffix(" views") || text.hasSuffix(" plays") {
                 continue

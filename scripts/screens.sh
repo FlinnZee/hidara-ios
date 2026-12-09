@@ -21,5 +21,6 @@ for s in $SCREENS; do
   xcrun simctl io "$UDID" screenshot "shots/$(printf '%02d' $i)-$s.png" || true
   i=$((i+1))
 done
-xcrun simctl spawn "$UDID" log show --last 10m --style compact --predicate 'subsystem == "com.nimaa.hidara"' > shots/app-log.txt 2>&1 || true
+DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null)
+cp "$DATA/Documents/hidara-log.txt" shots/app-log.txt 2>/dev/null || echo "no app log" > shots/app-log.txt
 ls -la shots

@@ -8,7 +8,7 @@ enum DemoRoute {
 
     static func run(_ router: Router) {
         guard let screen = UserDefaults.standard.string(forKey: "screen") else { return }
-        log.info("demo route \(screen, privacy: .public)")
+        trace("demo route \(screen)")
         Task {
             switch screen {
             case "search":

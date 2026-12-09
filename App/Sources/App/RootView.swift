@@ -41,7 +41,11 @@ private extension View {
 /// shrinks into it while scrolling), a glass pill above the tab bar before that.
 private struct PlayerAccessory: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.1, *) {
+            content
+                .tabBarMinimizeBehavior(.onScrollDown)
+                .tabViewBottomAccessory(isEnabled: Player.shared.current != nil) { MiniPlayer(inAccessory: true) }
+        } else if #available(iOS 26.0, *) {
             content
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .tabViewBottomAccessory { MiniPlayer(inAccessory: true) }

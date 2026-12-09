@@ -3,6 +3,27 @@ import os
 
 let log = Logger(subsystem: "com.nimaa.hidara", category: "app")
 
+/// A line in the app's own log file (Documents/hidara-log.txt, capped), which CI collects with the screenshots.
+func trace(_ line: String) {
+    log.info("\(line, privacy: .public)")
+    let stamp = ISO8601DateFormatter().string(from: Date())
+    traceQueue.async {
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("hidara-log.txt")
+        let data = Data("\(stamp) \(line)
+".utf8)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            if handle.offsetInFile > 512_000 { handle.truncateFile(atOffset: 0) }
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url)
+        }
+    }
+}
+
+private let traceQueue = DispatchQueue(label: "hidara.trace")
+
 struct HTTPError: LocalizedError {
     let status: Int
     let message: String
@@ -37,7 +58,7 @@ enum HTTP {
     }
 
     static func json(_ url: URL, headers: [String: String] = [:], session: URLSession = HTTP.session) async -> JSON? {
-        guard let (data, status) = try? await get(url, headers: headers, session: session), (200..<300).contains(status) else { return nil }
+        guard case let (data, status)? = try? await get(url, headers: headers, session: session), (200..<300).contains(status) else { return nil }
         let parsed = JSON.parse(data)
         return parsed.exists ? parsed : nil
     }
@@ -69,7 +90,7 @@ extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     var nilIfBlank: String? { trimmed.isEmpty ? nil : self }
 
-    func firstMatch(_ pattern: String, group: Int = 1, options: NSRegularExpression.Options = []) -> String? {
+    func regexFirst(_ pattern: String, group: Int = 1, options: NSRegularExpression.Options = []) -> String? {
         guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
         let range = NSRange(startIndex..., in: self)
         guard let match = regex.firstMatch(in: self, range: range), match.numberOfRanges > group,
@@ -77,11 +98,11 @@ extension String {
         return String(self[r])
     }
 
-    func matches(_ pattern: String, options: NSRegularExpression.Options = []) -> Bool {
+    func regexMatches(_ pattern: String, options: NSRegularExpression.Options = []) -> Bool {
         range(of: pattern, options: options.contains(.caseInsensitive) ? [.regularExpression, .caseInsensitive] : .regularExpression) != nil
     }
 
-    func replacing(_ pattern: String, with template: String, options: NSRegularExpression.Options = []) -> String {
+    func regexReplace(_ pattern: String, with template: String, options: NSRegularExpression.Options = []) -> String {
         guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return self }
         return regex.stringByReplacingMatches(in: self, range: NSRange(startIndex..., in: self), withTemplate: template)
     }

@@ -25,7 +25,7 @@ enum JioSaavn {
     }
 
     private static func fetch(_ request: URLRequest) async -> JSON? {
-        guard let (data, response) = try? await HTTP.quick.data(for: request),
+        guard case let (data, response)? = try? await HTTP.quick.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else { return nil }
         let json = JSON.parse(data)
         return json.exists ? json : nil
@@ -48,12 +48,12 @@ enum JioSaavn {
     static func best(_ url: String, supports320: Bool) -> Found? {
         guard !url.isEmpty else { return nil }
         let pattern = #"_(48|96|160|320)\.(mp4|aac|mp3)(?=[?#]|$)"#
-        guard let offeredText = url.firstMatch(pattern, options: .caseInsensitive), let offered = Int(offeredText),
-              let ext = url.firstMatch(pattern, group: 2, options: .caseInsensitive) else {
+        guard let offeredText = url.regexFirst(pattern, options: .caseInsensitive), let offered = Int(offeredText),
+              let ext = url.regexFirst(pattern, group: 2, options: .caseInsensitive) else {
             return URL(string: url).map { Found(url: $0, kbps: nil) }
         }
         let target = supports320 ? max(offered, 320) : offered
-        let rewritten = url.replacing(pattern, with: "_\(target).\(ext)", options: .caseInsensitive)
+        let rewritten = url.regexReplace(pattern, with: "_\(target).\(ext)", options: .caseInsensitive)
         return URL(string: rewritten).map { Found(url: $0, kbps: target) }
     }
 
