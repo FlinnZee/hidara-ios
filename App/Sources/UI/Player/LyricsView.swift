@@ -43,6 +43,7 @@ struct LyricsView: View {
 
     /// Turns the page when the sung line isn't comfortably on screen (not while the person reads).
     private func turnPage(to now: Int, proxy: ScrollViewProxy) {
+        trace("lyrics: line \(now), on screen \(visible.min() ?? -1)...\(visible.max() ?? -1), reading \(Date() < readingUntil)")
         guard now >= 0, Date() > readingUntil else { return }
         let lowest = visible.max() ?? -1
         if visible.isEmpty || !visible.contains(now) || now >= lowest - 1 {
@@ -68,6 +69,7 @@ struct LyricsView: View {
             .scrollIndicators(.hidden)
             .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.6) { ids in visible = Set(ids) }
             .onScrollPhaseChange { _, phase in
+                trace("lyrics: scroll phase \(phase)")
                 if phase == .interacting || phase == .decelerating { readingUntil = Date().addingTimeInterval(5) }
             }
             .onReceive(tick) { _ in
