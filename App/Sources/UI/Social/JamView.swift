@@ -59,7 +59,7 @@ private struct JamRoom: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onScrollGeometryChange(for: Bool.self) { geo in
-                geo.contentOffset.y > 40 && geo.contentSize.height - (geo.contentOffset.y + geo.containerSize.height - geo.contentInsets.bottom) < 160
+                geo.contentOffset.y > 40 && geo.contentSize.height - geo.visibleRect.maxY < 160
             } action: { _, near in
                 reading = near
             }

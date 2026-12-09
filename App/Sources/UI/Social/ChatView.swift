@@ -313,7 +313,8 @@ private struct ChatScreen<Strip: View, Actions: View>: View {
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .onScrollGeometryChange(for: Bool.self) { geo in
-                geo.contentSize.height - (geo.contentOffset.y + geo.containerSize.height - geo.contentInsets.bottom) < 80
+                // What's on screen reaches the foot (the part under the message box counts)
+                geo.contentSize.height - geo.visibleRect.maxY < 80
             } action: { _, foot in
                 atFoot = foot
                 if foot { unseen = 0 }
