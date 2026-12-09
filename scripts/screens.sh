@@ -10,6 +10,7 @@ mkdir -p shots
 i=1
 for s in $SCREENS; do
   xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+  xcrun simctl terminate "$UDID" com.apple.Preferences >/dev/null 2>&1 || true
   xcrun simctl launch "$UDID" "$BUNDLE" -screen "$s" || true
   # Network-backed screens need time to load (search, playback, lyrics).
   case "$s" in

@@ -8,6 +8,8 @@ struct LyricsView: View {
     @State private var lyrics: Lyrics?
     @State private var visible: Set<Int> = []
     @State private var readingUntil = Date.distantPast
+    @State private var activeIndex = -1
+    private let tick = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
 
     var body: some View {
         Group {
@@ -34,7 +36,19 @@ struct LyricsView: View {
         }
         .task(id: song.id) {
             lyrics = nil
+            activeIndex = -1
             lyrics = await LyricsService.shared.lyrics(for: song)
+        }
+    }
+
+    /// Turns the page when the sung line isn't comfortably on screen (not while the person reads).
+    private func turnPage(to now: Int, proxy: ScrollViewProxy) {
+        guard now >= 0, Date() > readingUntil else { return }
+        let lowest = visible.max() ?? -1
+        if visible.isEmpty || !visible.contains(now) || now >= lowest - 1 {
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { proxy.scrollTo(max(now - 1, 0), anchor: .top) }
         }
     }
 
@@ -43,7 +57,7 @@ struct LyricsView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 22) {
                     ForEach(lines) { line in
-                        LyricRow(line: line, lines: lines)
+                        LyricRow(line: line, active: line.id == activeIndex)
                             .id(line.id)
                     }
                     Text("Lyrics from \(source)").font(Theme.caption).foregroundStyle(.white.opacity(0.4)).padding(.top, 12)
@@ -56,27 +70,11 @@ struct LyricsView: View {
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting || phase == .decelerating { readingUntil = Date().addingTimeInterval(5) }
             }
-            .modifier(PageTurner(lines: lines, visible: visible, readingUntil: readingUntil, proxy: proxy))
-        }
-    }
-}
-
-/// Watches the sung line and turns the page when it isn't on screen (not while the person reads).
-private struct PageTurner: ViewModifier {
-    let lines: [LyricLine]
-    let visible: Set<Int>
-    let readingUntil: Date
-    let proxy: ScrollViewProxy
-
-    func body(content: Content) -> some View {
-        let active = Lrc.active(lines, at: Player.shared.clock.time + 0.15)
-        content.onChange(of: active, initial: true) { _, now in
-            guard now >= 0, Date() > readingUntil else { return }
-            let lowest = visible.max() ?? -1
-            if visible.isEmpty || !visible.contains(now) || now >= lowest - 1 {
-                var t = Transaction()
-                t.disablesAnimations = true
-                withTransaction(t) { proxy.scrollTo(max(now - 1, 0), anchor: .top) }
+            .onReceive(tick) { _ in
+                let now = Lrc.active(lines, at: Player.shared.clock.time + 0.15)
+                guard now != activeIndex else { return }
+                activeIndex = now
+                turnPage(to: now, proxy: proxy)
             }
         }
     }
@@ -85,11 +83,10 @@ private struct PageTurner: ViewModifier {
 /// One lyric line. Lit when sung, dim otherwise; tap to play from it. No motion of any kind.
 private struct LyricRow: View {
     let line: LyricLine
-    let lines: [LyricLine]
+    let active: Bool
 
     var body: some View {
         let player = Player.shared
-        let active = Lrc.active(lines, at: player.clock.time + 0.15) == line.id
         Text(line.text.isEmpty ? "\u{2022}\u{2022}\u{2022}" : line.text)
             .font(Theme.font(30, .bold))
             .foregroundStyle(.white.opacity(active ? 1 : 0.32))
