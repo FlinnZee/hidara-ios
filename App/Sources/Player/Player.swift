@@ -36,6 +36,7 @@ final class Player {
     @ObservationIgnored private var original: [Song] = []
     @ObservationIgnored private var retried = Set<String>()
     @ObservationIgnored private var listenedMs: Int64 = 0
+    @ObservationIgnored private var listenId: String?
     @ObservationIgnored private var lastTick: Double = 0
     @ObservationIgnored private var artwork: (String, MPMediaItemArtwork)?
     private let library = Library.shared
@@ -338,12 +339,19 @@ final class Player {
         clock.time = seconds
     }
 
+    /// The app is going to the background: keep what was heard so far, in case it's closed there.
+    /// The same listen is updated (not counted again) if it goes on afterwards.
+    func saveListen() {
+        guard let song = current, listenedMs > 5000 else { return }
+        listenId = library.upsertPlay(listenId, song: song, ms: listenedMs, skipped: false)
+    }
+
     /// Writes the listen that just finished to history (anything over 5 seconds).
     private func finishListen(completed: Bool = false) {
-        guard let song = current, listenedMs > 5000 else { listenedMs = 0; return }
+        defer { listenedMs = 0; listenId = nil }
+        guard let song = current, listenedMs > 5000 else { return }
         let skipped = !completed && listenedMs < 30_000
-        library.record(song, ms: listenedMs, skipped: skipped)
-        listenedMs = 0
+        library.upsertPlay(listenId, song: song, ms: listenedMs, skipped: skipped)
     }
 
     // MARK: Lock screen and Control Center

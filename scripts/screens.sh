@@ -18,7 +18,10 @@ for s in $SCREENS; do
     nowplaying|queue) sleep 26 ;;
     *) sleep 16 ;;
   esac
+  # Background first, so the app saves the listen in progress before it's closed
   xcrun simctl io "$UDID" screenshot "shots/$(printf '%02d' $i)-$s.png" || true
+  xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null 2>&1 || true
+  sleep 2
   i=$((i+1))
 done
 DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null)

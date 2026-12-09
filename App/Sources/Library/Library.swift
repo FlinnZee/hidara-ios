@@ -132,11 +132,22 @@ final class Library {
 
     // History
 
-    func record(_ song: Song, ms: Int64, skipped: Bool) {
+    /// Adds a listen, or updates the one with `id` (a listen saved early, when the app went to the background).
+    @discardableResult
+    func upsertPlay(_ id: String?, song: Song, ms: Int64, skipped: Bool) -> String {
         remember(song)
-        plays.append(Play(id: UUID().uuidString.lowercased(), songId: song.id, at: nowMs(), ms: ms, skipped: skipped, source: "phone"))
+        if let id, let i = plays.firstIndex(where: { $0.id == id }) {
+            plays[i].ms = ms
+            plays[i].skipped = skipped
+            plays[i].pushed = false
+            changed()
+            return id
+        }
+        let newId = id ?? UUID().uuidString.lowercased()
+        plays.append(Play(id: newId, songId: song.id, at: nowMs(), ms: ms, skipped: skipped, source: "phone"))
         if plays.count > 20_000 { plays.removeFirst(plays.count - 20_000) }
         changed()
+        return newId
     }
 
     /// The latest distinct songs played, newest first.

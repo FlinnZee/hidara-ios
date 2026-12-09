@@ -61,7 +61,7 @@ struct LyricsView: View {
     }
 }
 
-/// Watches the sung line and turns the page when it has left the screen (not while the person reads).
+/// Watches the sung line and turns the page when it isn't on screen (not while the person reads).
 private struct PageTurner: ViewModifier {
     let lines: [LyricLine]
     let visible: Set<Int>
@@ -70,10 +70,10 @@ private struct PageTurner: ViewModifier {
 
     func body(content: Content) -> some View {
         let active = Lrc.active(lines, at: Player.shared.clock.time + 0.15)
-        content.onChange(of: active) { _, now in
-            guard now >= 0, Date() > readingUntil, !visible.isEmpty else { return }
-            let lowest = visible.max() ?? 0
-            if !visible.contains(now) || now >= lowest - 1 {
+        content.onChange(of: active, initial: true) { _, now in
+            guard now >= 0, Date() > readingUntil else { return }
+            let lowest = visible.max() ?? -1
+            if visible.isEmpty || !visible.contains(now) || now >= lowest - 1 {
                 var t = Transaction()
                 t.disablesAnimations = true
                 withTransaction(t) { proxy.scrollTo(max(now - 1, 0), anchor: .top) }
