@@ -1,0 +1,98 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      screens:
+        description: Screens to capture (space separated)
+        required: false
+        default: ""
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode*.app | grep -E 'Xcode_[0-9.]+\.app$' | sort -V | tail -1)
+          echo "Using $XC"
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i ios
+
+      - name: Install XcodeGen
+        run: |
+          command -v xcodegen || brew install xcodegen
+          command -v xcbeautify || brew install xcbeautify
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build unsigned IPA
+        run: |
+          set -o pipefail
+          xcodebuild -project hidara.xcodeproj -scheme hidara -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee build-device.log | xcbeautify --quiet || (grep -E 'error:' build-device.log | head -50; exit 1)
+          mkdir -p out/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/hidara.app out/Payload/
+          (cd out && zip -qry hidara.ipa Payload)
+          ls -la out/hidara.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hidara-ipa
+          path: out/hidara.ipa
+          if-no-files-found: error
+
+      - name: Boot simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 scripts/pick_sim.py)
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project hidara.xcodeproj -scheme hidara -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee build-sim.log | xcbeautify --quiet || (grep -E 'error:' build-sim.log | head -50; exit 1)
+
+      - name: Install, launch, screenshot
+        env:
+          SCREENS: ${{ github.event.inputs.screens }}
+        run: |
+          UDID=${{ steps.sim.outputs.udid }}
+          xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/hidara.app
+          bash scripts/screens.sh "$UDID" "$SCREENS"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots/
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-logs
+          path: "*.log"
+          if-no-files-found: ignore
