@@ -57,6 +57,9 @@ jobs:
             build | tee build-device.log | xcbeautify --quiet || (python3 scripts/errors.py build-device.log | head -80; exit 1)
           mkdir -p out/Payload
           cp -R build/device/Build/Products/Release-iphoneos/hidara.app out/Payload/
+          # Ad-hoc signature, so sideloading tools have a signature block to replace
+          codesign --force --sign - --timestamp=none out/Payload/hidara.app
+          codesign --verify --verbose out/Payload/hidara.app
           (cd out && zip -qry hidara.ipa Payload)
           ls -la out/hidara.ipa
 
