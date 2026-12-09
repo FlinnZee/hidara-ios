@@ -54,7 +54,7 @@ jobs:
             -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build/device \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build | tee build-device.log | xcbeautify --quiet || (grep -E 'error:' build-device.log | head -50; exit 1)
+            build | tee build-device.log | xcbeautify --quiet || (python3 scripts/errors.py build-device.log | head -80; exit 1)
           mkdir -p out/Payload
           cp -R build/device/Build/Products/Release-iphoneos/hidara.app out/Payload/
           (cd out && zip -qry hidara.ipa Payload)
@@ -69,7 +69,7 @@ jobs:
       - name: Build for simulator
         run: |
           set -o pipefail
-          xcodebuild -project hidara.xcodeproj -scheme hidara -configuration Debug             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'             -derivedDataPath build/sim             CODE_SIGNING_ALLOWED=NO             build | tee build-sim.log | xcbeautify --quiet || (grep -E 'error:' build-sim.log | head -50; exit 1)
+          xcodebuild -project hidara.xcodeproj -scheme hidara -configuration Debug             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'             -derivedDataPath build/sim             CODE_SIGNING_ALLOWED=NO             build | tee build-sim.log | xcbeautify --quiet || (python3 scripts/errors.py build-sim.log | head -80; exit 1)
 
       - name: Boot simulator
         id: sim

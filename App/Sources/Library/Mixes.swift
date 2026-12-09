@@ -186,9 +186,13 @@ final class Mixes {
             if groups[artist] == nil { order.append(artist) }
             groups[artist, default: []].append(song)
         }
-        let top = order.sorted { a, b in
-            (groups[a] ?? []).reduce(0) { $0 + (plays[$1.id] ?? 0) + 1 } > (groups[b] ?? []).reduce(0) { $0 + (plays[$1.id] ?? 0) + 1 }
-        }.prefix(Self.dailyMixes)
+        var weight: [String: Int] = [:]
+        for artist in order {
+            var total = 0
+            for song in groups[artist] ?? [] { total += (plays[song.id] ?? 0) + 1 }
+            weight[artist] = total
+        }
+        let top = order.sorted { (weight[$0] ?? 0) > (weight[$1] ?? 0) }.prefix(Self.dailyMixes)
         var out: [(Mix, [Tuner])] = []
         for (i, artist) in top.enumerated() {
             let songs = groups[artist] ?? []
@@ -200,13 +204,15 @@ final class Mixes {
             if day % 2 == 1, let tuner = first.1.first(where: { $0.label == "Discover" }) {
                 discover = await radio(nil, tuner.playlistId, tuner.params)?.0 ?? []
             }
-            let familiar = Array(rotate(songs.filter { $0.id != seed.id }, day).prefix(Self.familiar))
+            let others: [Song] = songs.filter { $0.id != seed.id }
+            let rotated: [Song] = rotate(others, day)
+            let familiar: [Song] = Array(rotated.prefix(Self.familiar))
             var second: [Song] = []
             if first.0.count + discover.count < Self.mixSize, seeds.count > 1 {
                 let other = seeds[(day + i + 1) % seeds.count]
                 if other.id != seed.id { second = await radio(other.id)?.0 ?? [] }
             }
-            let known = Set(songs.map(\.id))
+            let known: Set<String> = Set(songs.map { $0.id })
             let fresh = (first.0 + discover + second).filter { !known.contains($0.id) }
             let list = blend(known: [seed] + familiar, fresh: fresh, previous: Set(recent[id] ?? []))
             if list.count >= 10 {

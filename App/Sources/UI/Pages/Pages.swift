@@ -173,6 +173,10 @@ struct RouteView: View {
         case .mix(let id): MixView(id: id)
         case .category(let id, let params, let title): CategoryView(browseId: id, params: params, title: title)
         case .moods: MoodsView()
+        case .person(let id): PersonView(id: id)
+        case .community: CommunityView()
+        case .members: MembersView()
+        case .chat(let conv, let title): ChatView(conv: conv, title: title)
         }
     }
 }

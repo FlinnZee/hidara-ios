@@ -13,6 +13,10 @@ struct RootView: View {
             Tab("Explore", systemImage: "square.grid.2x2.fill", value: AppTab.explore) {
                 NavigationStack(path: $router.explore) { ExploreView().withRoutes() }
             }
+            Tab("Friends", systemImage: "person.2.fill", value: AppTab.friends) {
+                NavigationStack(path: $router.friends) { FriendsView().withRoutes() }
+            }
+            .badge(Social.shared.totalUnread)
             Tab("Library", systemImage: "square.stack.fill", value: AppTab.library) {
                 NavigationStack(path: $router.library) { LibraryView().withRoutes() }
             }
@@ -30,10 +34,18 @@ struct RootView: View {
         .environment(router)
         .preferredColorScheme(.dark)
         .onChange(of: phase) { _, now in
-            if now == .active { Cloud.shared.resumed(); Handoff.shared.check(playingHere: Player.shared.isPlaying) }
+            if now == .active {
+                Cloud.shared.resumed()
+                Handoff.shared.check(playingHere: Player.shared.isPlaying)
+                Social.shared.connect()
+                Task { await YouTubeAccount.shared.sync() }
+            }
             if now == .background { Player.shared.saveListen(); Library.shared.save() }
         }
-        .task { DemoRoute.run(router) }
+        .task {
+            Social.shared.connect()
+            DemoRoute.run(router)
+        }
     }
 }
 

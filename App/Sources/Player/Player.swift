@@ -178,7 +178,10 @@ final class Player {
         outgoing?.pause()
         isPlaying = false
         updateNowPlaying()
-        if let song = current { Handoff.shared.push(song, positionMs: Int64(clock.time * 1000), playing: false) }
+        if let song = current {
+            Handoff.shared.push(song, positionMs: Int64(clock.time * 1000), playing: false)
+            Social.shared.nowPlaying(song, playing: false)
+        }
     }
 
     func next() {
@@ -300,6 +303,7 @@ final class Player {
         preloadNext()
         if fadeInNext { fadeInNext = false; runCrossfade() }
         Scrobbler.shared.nowPlaying(song)
+        Social.shared.nowPlaying(song, playing: autoplay)
         Mixes.shared.songStarted()
         if stream.via != "download" { YouTubeAccount.shared.reportPlay(song) }
         Handoff.shared.push(song, positionMs: 0, playing: autoplay)

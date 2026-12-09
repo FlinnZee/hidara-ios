@@ -38,6 +38,7 @@ struct SettingsView: View {
                 }
             } header: { Text("Account") }
 
+            FriendsSection()
             YouTubeSection()
             PlaybackSection(showSound: $showSound)
             DownloadsSection()
@@ -199,7 +200,7 @@ private struct ScrobbleSection: View {
                 Button("Save keys") { if scrobbler.setLastfmKeys(key: key, secret: secret) { showKeys = false } }
                     .disabled(key.isEmpty || secret.isEmpty)
             } else {
-                Button(scrobbler.waitingForLastfm ? "Waiting for Last.fm…" : "Connect Last.fm") {
+                Button(scrobbler.waitingForLastfm ? "Waiting for Last.fmâ€¦" : "Connect Last.fm") {
                     Task { if let url = await scrobbler.connectLastfm() { openURL(url) } }
                 }
                 .disabled(scrobbler.waitingForLastfm)
@@ -212,7 +213,7 @@ private struct ScrobbleSection: View {
                 Button("Disconnect ListenBrainz", role: .destructive) { scrobbler.disconnectListenBrainz() }
             } else {
                 SecureField("ListenBrainz user token", text: $lbToken)
-                Button(busy ? "Checking…" : "Connect ListenBrainz") {
+                Button(busy ? "Checkingâ€¦" : "Connect ListenBrainz") {
                     busy = true
                     Task { _ = await scrobbler.connectListenBrainz(lbToken); busy = false }
                 }
@@ -273,6 +274,19 @@ private struct YouTubeSection: View {
         .confirmationDialog("Use YouTube Music as", isPresented: $picking, titleVisibility: .visible) {
             ForEach(profiles) { p in
                 Button(p.selected ? "\(p.name) (in use)" : p.name) { Task { _ = await ytm.use(p) } }
+            }
+        }
+    }
+}
+
+private struct FriendsSection: View {
+    var body: some View {
+        @Bindable var settings = AppSettings.shared
+        if Cloud.shared.signedIn {
+            Section {
+                Toggle("Show friends what I'm playing", isOn: $settings.sharePresence)
+            } header: { Text("Friends and chat") } footer: {
+                Text("Chat never interrupts your music: no sounds, and nothing plays on its own.")
             }
         }
     }

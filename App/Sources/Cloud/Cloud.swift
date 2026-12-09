@@ -139,6 +139,7 @@ final class Cloud {
         Keychain.set(t, for: "token")
         store(p)
         syncNow()
+        Social.shared.connect()
     }
 
     private func store(_ p: Profile?) {
@@ -161,6 +162,7 @@ final class Cloud {
     }
 
     private func endSession() {
+        Social.shared.disconnect()
         Keychain.set(nil, for: "token")
         store(nil)
     }

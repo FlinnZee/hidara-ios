@@ -9,10 +9,20 @@ final class AppSettings {
     @ObservationIgnored private let d = UserDefaults.standard
 
     var fx: FxSettings {
-        didSet { save(fx, "fx"); FxShared.settings.withLock { $0 = fx } }
+        didSet {
+            save(fx, "fx")
+            let value = fxOn ? fx : FxSettings.flat
+            FxShared.settings.withLock { $0 = value }
+        }
     }
     /// Sound effects on at all (the chip in Now Playing switches this, the settings stay).
-    var fxOn: Bool { didSet { d.set(fxOn, forKey: "fxOn"); FxShared.settings.withLock { $0 = fxOn ? fx : .flat } } }
+    var fxOn: Bool {
+        didSet {
+            d.set(fxOn, forKey: "fxOn")
+            let value = fxOn ? fx : FxSettings.flat
+            FxShared.settings.withLock { $0 = value }
+        }
+    }
     /// Download liked songs on their own (Wi-Fi only).
     var downloadLiked: Bool { didSet { d.set(downloadLiked, forKey: "downloadLiked") } }
     /// Allow downloads over mobile data.
