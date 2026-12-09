@@ -212,6 +212,7 @@ struct UserPlaylistView: View {
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @State private var renaming = false
+    @State private var reordering = false
     @State private var name = ""
 
     var body: some View {
@@ -222,10 +223,33 @@ struct UserPlaylistView: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
+                            Button("Reorder songs") { reordering = true }
                             Button("Rename") { name = p.name; renaming = true }
                             Button("Delete playlist", role: .destructive) { library.deletePlaylist(uid); dismiss() }
                         } label: { Image(systemName: "ellipsis") }
                     }
+                }
+                .sheet(isPresented: $reordering) {
+                    NavigationStack {
+                        List {
+                            ForEach(library.songs(of: p)) { song in
+                                HStack(spacing: 12) {
+                                    Artwork(url: song.thumbnail, cornerRadius: 5).frame(width: 40, height: 40)
+                                    VStack(alignment: .leading) {
+                                        Text(song.title).font(Theme.rowTitle).lineLimit(1)
+                                        Text(song.artistLine).font(Theme.caption).foregroundStyle(Theme.fg2).lineLimit(1)
+                                    }
+                                }
+                            }
+                            .onMove { library.move(in: uid, from: $0, to: $1) }
+                            .onDelete { set in set.map { library.songs(of: p)[$0].id }.forEach { library.remove($0, from: uid) } }
+                        }
+                        .environment(\.editMode, .constant(.active))
+                        .navigationTitle(p.name)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { reordering = false } } }
+                    }
+                    .preferredColorScheme(.dark)
                 }
                 .alert("Rename playlist", isPresented: $renaming) {
                     TextField("Name", text: $name)

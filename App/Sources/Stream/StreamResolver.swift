@@ -100,7 +100,12 @@ actor StreamResolver {
         return [c] + Self.ladder.filter { $0.name != w }
     }
 
+    /// The quality setting, read without the main actor.
+    nonisolated static var quality: String { UserDefaults.standard.string(forKey: "quality") ?? "normal" }
+
     private func extract(_ videoId: String) async throws -> ResolvedStream {
+        // High: JioSaavn's 320 kbps AAC first, YouTube after
+        if Self.quality == "high", let s = await jioSaavn(videoId) { return s }
         if Date().timeIntervalSince(allFailedAt) < 300 {
             if let s = await jioSaavn(videoId) { return s }
             throw StreamError.botCheck
@@ -184,8 +189,10 @@ actor StreamResolver {
         let streaming = response.at("streamingData")
         let addressed = streaming.at("adaptiveFormats").arr.filter { $0.at("url").str != nil }
         // MP4 audio only: AVPlayer can't open WebM/Opus
-        let audio = addressed.filter { ($0.at("mimeType").str ?? "").hasPrefix("audio/mp4") }
+        var audio = addressed.filter { ($0.at("mimeType").str ?? "").hasPrefix("audio/mp4") }
             .sorted { ($0.at("bitrate").int ?? 0) > ($1.at("bitrate").int ?? 0) }
+        // Low: the smallest audio (itag 139, about 48 kbps)
+        if Self.quality == "low" { audio.reverse() }
         let muxed = streaming.at("formats").arr.first { $0.at("itag").int == 18 && $0.at("url").str != nil }
         guard let chosen = audio.first ?? muxed, let urlText = chosen.at("url").str, let url = URL(string: urlText) else {
             throw StreamError.unavailable("\(c.name): no MP4 audio")

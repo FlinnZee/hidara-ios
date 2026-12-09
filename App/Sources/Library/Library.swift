@@ -217,6 +217,8 @@ final class Library {
 
     func remove(_ songId: String, from uid: String) { edit(uid) { $0.songIds.removeAll { $0 == songId } } }
     func rename(_ uid: String, to name: String) { edit(uid) { $0.name = name } }
+    func move(in uid: String, from: IndexSet, to: Int) { edit(uid) { $0.songIds.move(fromOffsets: from, toOffset: to) } }
+    func describe(_ uid: String, as text: String) { edit(uid) { $0.description = text } }
     func deletePlaylist(_ uid: String) { edit(uid) { $0.deleted = true; $0.songIds = [] } }
 
     // Saved albums and artists

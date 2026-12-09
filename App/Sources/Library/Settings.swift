@@ -36,6 +36,10 @@ final class AppSettings {
     var lyricsRomanise: Bool { didSet { d.set(lyricsRomanise, forKey: "lyricsRomanise") } }
     /// Accent colour index (0 = Ember).
     var accent: Int { didSet { d.set(accent, forKey: "accent") } }
+    /// Stream quality: "high" tries JioSaavn's 320 kbps first, "normal" YouTube's AAC, "low" the smallest.
+    var quality: String { didSet { d.set(quality, forKey: "quality") } }
+    /// The welcome was shown.
+    var welcomed: Bool { didSet { d.set(welcomed, forKey: "welcomed") } }
     /// Tell friends what's playing.
     var sharePresence: Bool { didSet { d.set(sharePresence, forKey: "sharePresence") } }
 
@@ -51,6 +55,8 @@ final class AppSettings {
         lyricsRomanise = d.bool(forKey: "lyricsRomanise")
         accent = d.integer(forKey: "accent")
         sharePresence = d.object(forKey: "sharePresence") as? Bool ?? true
+        quality = d.string(forKey: "quality") ?? "normal"
+        welcomed = d.bool(forKey: "welcomed")
         let effective = fxOn ? stored : .flat
         FxShared.settings.withLock { $0 = effective }
     }

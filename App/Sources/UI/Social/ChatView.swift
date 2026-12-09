@@ -112,6 +112,18 @@ struct ChatView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    ForEach(msg.images, id: \.self) { url in
+                        Artwork(url: url.absoluteString, cornerRadius: 12, placeholder: "photo").frame(maxWidth: 240).aspectRatio(4 / 3, contentMode: .fit)
+                    }
+                    if let link = msg.link {
+                        Link(destination: link.url) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                if let image = link.image { Artwork(url: image.absoluteString, cornerRadius: 8).frame(height: 120) }
+                                Text(link.title).font(Theme.font(14, .semibold)).lineLimit(2)
+                                Text(link.url.host() ?? "").font(Theme.font(12)).opacity(0.7)
+                            }
+                        }
+                    }
                     if msg.hasVoice {
                         Label("Voice message", systemImage: "waveform").font(Theme.font(14, .medium)).opacity(0.8)
                     }

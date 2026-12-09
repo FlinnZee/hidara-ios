@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// Someone on hidara, as anyone may see them: never an email.
 struct Person: Hashable, Identifiable {
@@ -58,9 +59,19 @@ struct ChatMessage: Identifiable, Hashable {
     var reactions: [String: [String]]
     var at: Int64
     var hasVoice: Bool
+    /// Pictures and a link card, on posts from hidara.
+    var images: [URL] = []
+    var link: LinkCard? = nil
     /// Sent from here and not yet confirmed (cid), or failed with a reason.
     var pending = false
     var failed: String?
+}
+
+/// A link on a post from hidara (only hidara can post links).
+struct LinkCard: Hashable {
+    var url: URL
+    var title: String
+    var image: URL?
 }
 
 struct PublicProfile {
@@ -210,7 +221,9 @@ final class Social {
                                                  fromName: r.at("from", "name").str ?? "Someone", body: r.at("body").str ?? "") : nil
         return ChatMessage(id: id, conv: conv, from: from, kind: m.at("kind").str ?? "text", body: m.at("body").str ?? "",
                            song: Cloud.shared.songFrom(m.at("song")), reply: quote, reactions: reactions, at: m.at("at").int64 ?? 0,
-                           hasVoice: m.at("voice").exists)
+                           hasVoice: m.at("voice").exists,
+                           images: m.at("attach", "images").arr.compactMap { $0.at("key").str }.compactMap { URL(string: CloudAPI.base + "/v1/" + $0) },
+                           link: Self.linkOf(m.at("attach", "link")))
     }
 
     private func store(_ msg: ChatMessage, countUnread: Bool) {
@@ -221,6 +234,12 @@ final class Social {
         if list.count > 500 { list.removeFirst(list.count - 500) }
         messages[msg.conv] = list
         if countUnread, msg.from.id != me, msg.at > (reads[msg.conv] ?? 0) { unread[msg.conv, default: 0] += 1 }
+    }
+
+    private static func linkOf(_ j: JSON) -> LinkCard? {
+        guard let url = j.at("url").str.flatMap(URL.init(string:)) else { return nil }
+        return LinkCard(url: url, title: j.at("title").str ?? url.host() ?? "",
+                        image: j.at("image", "key").str.flatMap { URL(string: CloudAPI.base + "/v1/" + $0) })
     }
 
     func path(of conv: String) -> String {
@@ -448,6 +467,11 @@ final class Social {
                 messages[msg.conv]?.removeAll { $0.pending && $0.from.id == msg.from.id && $0.body == msg.body }
                 store(msg, countUnread: true)
                 typing[msg.conv] = nil
+                if msg.from.id != me, UIApplication.shared.applicationState != .active,
+                   msg.conv.hasPrefix("dm:") || msg.body.contains("@" + (Cloud.shared.profile?.handle ?? "\u{0}")) {
+                    MessageAlerts.show(title: msg.from.name, body: msg.body.isEmpty ? (msg.song.map { "♫ " + $0.title } ?? "Sent you something") : msg.body,
+                                       thread: msg.conv)
+                }
             }
         case "ack":
             if let cid = e.at("cid").str, let msg = message(e.at("msg")) {
@@ -477,6 +501,8 @@ final class Social {
             Task { await refreshCommunity() }
         case "me":
             Task { await Cloud.shared.refresh() }
+        case "hold":
+            AppHold.shared.apply(e.at("hold"))
         case "kicked":
             disconnect()
             lastError = "Friends and chat were turned off for this account."

@@ -179,6 +179,17 @@ final class Cloud {
         store(Profile(json.at("user")))
     }
 
+    /// Signed back in through account recovery.
+    func adoptRecovered(_ answer: JSON) { adopt(answer) }
+
+    func deleteAccount(password: String) async throws {
+        guard let token else { return }
+        _ = try await CloudAPI.call("DELETE", "/v1/me", token: token, body: ["password": password])
+        defaults.removeObject(forKey: "cloud.lastUser")
+        defaults.removeObject(forKey: "cloud.cursor")
+        endSession()
+    }
+
     func signOut() async {
         if let token { _ = try? await CloudAPI.call("POST", "/v1/logout", token: token) }
         endSession()

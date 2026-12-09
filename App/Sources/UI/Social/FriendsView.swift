@@ -59,7 +59,12 @@ struct FriendsView: View {
             found = await Social.shared.search(query)
         }
         .refreshable { await social.refreshFriends(); await social.refreshCommunity() }
-        .task { if social.ready { await social.refreshFriends() } }
+        .task {
+            if social.ready {
+                MessageAlerts.ask()
+                await social.refreshFriends()
+            }
+        }
         .sheet(isPresented: $showAccount) { AccountSheet() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

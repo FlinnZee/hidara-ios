@@ -29,6 +29,7 @@ struct SettingsView: View {
                     }
                     if let e = cloud.lastError { Text(e).font(Theme.caption).foregroundStyle(Theme.danger) }
                     Button("Sign out", role: .destructive) { Task { await cloud.signOut() } }
+                    NavigationLink("Delete account") { DeleteAccountView() }.foregroundStyle(Theme.danger)
                 } else {
                     Button { showAccount = true } label: {
                         VStack(alignment: .leading, spacing: 4) {
@@ -104,6 +105,7 @@ struct AccountSheet: View {
                         }
                         .disabled(busy || email.isEmpty || password.isEmpty || (making && name.isEmpty))
                         Button(making ? "I have an account" : "Make an account") { making.toggle(); error = nil }
+                        if !making { NavigationLink("Forgot your password?") { RecoverView() } }
                     }
                 }
             }
@@ -140,6 +142,11 @@ private struct PlaybackSection: View {
     var body: some View {
         @Bindable var settings = AppSettings.shared
         Section {
+            Picker("Audio quality", selection: $settings.quality) {
+                Text("High (320 kbps when found)").tag("high")
+                Text("Normal").tag("normal")
+                Text("Data saver").tag("low")
+            }
             Button { showSound = true } label: {
                 HStack {
                     Text("Sound effects").foregroundStyle(Theme.fg0)
@@ -287,6 +294,7 @@ private struct FriendsSection: View {
         if Cloud.shared.signedIn {
             Section {
                 Toggle("Show friends what I'm playing", isOn: $settings.sharePresence)
+                VisibilityPicker()
             } header: { Text("Friends and chat") } footer: {
                 Text("Chat never interrupts your music: no sounds, and nothing plays on its own.")
             }
@@ -352,6 +360,93 @@ private struct ProfileEditor: View {
                 }
                 guard let jpeg = square.jpegData(compressionQuality: 0.85) else { return }
                 do { try await Cloud.shared.setAvatar(jpeg); message = "Picture updated." } catch { message = error.localizedDescription }
+            }
+        }
+    }
+}
+
+/// Who sees what's playing and the Wrapped: friends, or nobody.
+private struct VisibilityPicker: View {
+    @State private var activity = "friends"
+    @State private var wrapped = "friends"
+
+    var body: some View {
+        Group {
+            Picker("Listening activity", selection: $activity) { Text("Friends").tag("friends"); Text("Only me").tag("me") }
+            Picker("Wrapped on my profile", selection: $wrapped) { Text("Friends").tag("friends"); Text("Only me").tag("me") }
+        }
+        .task {
+            if let p = try? await CloudAPI.call("GET", "/v1/me", token: Cloud.shared.token).at("user") {
+                activity = p.at("activityVis").str ?? "friends"
+                wrapped = p.at("wrappedVis").str ?? "friends"
+            }
+        }
+        .onChange(of: activity) { _, v in Task { _ = try? await CloudAPI.call("PATCH", "/v1/me", token: Cloud.shared.token, body: ["activityVis": v]) } }
+        .onChange(of: wrapped) { _, v in Task { _ = try? await CloudAPI.call("PATCH", "/v1/me", token: Cloud.shared.token, body: ["wrappedVis": v]) } }
+    }
+}
+
+/// Back in with the recovery code shown at sign-up, and a new password.
+private struct RecoverView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var email = ""
+    @State private var code = ""
+    @State private var password = ""
+    @State private var error: String?
+    @State private var newCode: String?
+
+    var body: some View {
+        Form {
+            if let newCode {
+                Section {
+                    Text(newCode).font(.system(.title3, design: .monospaced)).textSelection(.enabled)
+                } header: { Text("Your new recovery code") } footer: { Text("The old one no longer works. Keep this one safe.") }
+            } else {
+                TextField("Email", text: $email).textInputAutocapitalization(.never).keyboardType(.emailAddress)
+                TextField("Recovery code", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                SecureField("New password", text: $password)
+                if let error { Text(error).foregroundStyle(Theme.danger) }
+                Button("Set the new password") {
+                    Task {
+                        do {
+                            let answer = try await CloudAPI.call("POST", "/v1/recover", token: nil,
+                                                                 body: ["email": email.trimmed, "code": code.trimmed, "password": password, "device": CloudAPI.device])
+                            Cloud.shared.adoptRecovered(answer)
+                            newCode = answer.at("recoveryCode").str
+                            if newCode == nil { dismiss() }
+                        } catch { self.error = error.localizedDescription }
+                    }
+                }
+                .disabled(email.isEmpty || code.isEmpty || password.count < 8)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .navigationTitle("Recover account")
+    }
+}
+
+/// Deleting the account removes it and everything synced to it from hidara's server.
+private struct DeleteAccountView: View {
+    @State private var password = ""
+    @State private var confirm = false
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Text("This deletes your hidara account, your synced likes, playlists and plays, your friends and your messages from hidara's server. It can't be undone. What's on this phone stays.")
+                SecureField("Password", text: $password)
+                if let error { Text(error).foregroundStyle(Theme.danger) }
+                Button("Delete my account", role: .destructive) { confirm = true }.disabled(password.isEmpty)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .navigationTitle("Delete account")
+        .confirmationDialog("Delete your hidara account for good?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Delete account", role: .destructive) {
+                Task {
+                    do { try await Cloud.shared.deleteAccount(password: password) } catch { self.error = error.localizedDescription }
+                }
             }
         }
     }

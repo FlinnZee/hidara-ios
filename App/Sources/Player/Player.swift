@@ -53,6 +53,7 @@ final class Player {
         configure(player)
         configureSession()
         configureRemote()
+        restoreQueue()
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
@@ -170,7 +171,18 @@ final class Player {
 
     func resume() {
         guard current != nil else { return }
-        if player.currentItem == nil { load(autoplay: true); return }
+        if player.currentItem == nil {
+            let at = restoredPosition
+            restoredPosition = nil
+            load(autoplay: true)
+            if let at, let id = current?.id {
+                Task {
+                    try? await Task.sleep(for: .seconds(1.2))
+                    if current?.id == id { seek(to: at) }
+                }
+            }
+            return
+        }
         try? AVAudioSession.sharedInstance().setActive(true)
         player.play()
         isPlaying = true
@@ -307,6 +319,7 @@ final class Player {
         updateNowPlaying()
         preloadNext()
         if fadeInNext { fadeInNext = false; runCrossfade() }
+        saveQueue()
         Scrobbler.shared.nowPlaying(song)
         Social.shared.nowPlaying(song, playing: autoplay)
         Mixes.shared.songStarted()
@@ -427,6 +440,43 @@ final class Player {
         let skipped = !completed && listenedMs < 30_000
         library.upsertPlay(listenId, song: song, ms: listenedMs, skipped: skipped)
         Scrobbler.shared.scrobble(song, heardMs: listenedMs)
+    }
+
+    // MARK: The queue across launches
+
+    private struct SavedQueue: Codable {
+        var songs: [Song]
+        var index: Int
+        var position: Double
+        var radio: String?
+    }
+
+    @ObservationIgnored private var restoredPosition: Double?
+
+    private static var queueFile: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("queue.json")
+    }
+
+    /// Keeps the queue and the place in it, so the next launch carries on (paused) where this one was.
+    func saveQueue() {
+        let saved = SavedQueue(songs: Array(queue.prefix(500)), index: min(index, max(queue.count - 1, 0)), position: clock.time, radio: radioSeed)
+        let url = Self.queueFile
+        Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(saved) { try? data.write(to: url, options: .atomic) }
+        }
+    }
+
+    private func restoreQueue() {
+        guard let data = try? Data(contentsOf: Self.queueFile), let saved = try? JSONDecoder().decode(SavedQueue.self, from: data),
+              saved.songs.indices.contains(saved.index) else { return }
+        queue = saved.songs
+        original = saved.songs
+        index = saved.index
+        radioSeed = saved.radio
+        clock.time = saved.position
+        restoredPosition = saved.position > 3 ? saved.position : nil
+        duration = Double(saved.songs[saved.index].durationMs ?? 0) / 1000
+        isPlaying = false
     }
 
     // MARK: Crossfade

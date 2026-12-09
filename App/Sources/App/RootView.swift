@@ -40,9 +40,14 @@ struct RootView: View {
                 Social.shared.connect()
                 Task { await YouTubeAccount.shared.sync() }
             }
-            if now == .background { Player.shared.saveListen(); Library.shared.save() }
+            if now == .background { Player.shared.saveListen(); Player.shared.saveQueue(); Library.shared.save() }
         }
+        .overlay { if AppHold.shared.active { HoldView().ignoresSafeArea() } }
+        .fullScreenCover(isPresented: Binding(get: { !AppSettings.shared.welcomed && UserDefaults.standard.string(forKey: "screen") == nil },
+                                              set: { if !$0 { AppSettings.shared.welcomed = true } })) { WelcomeView() }
         .task {
+            await AppHold.shared.check()
+            await Updates.shared.check()
             Social.shared.connect()
             DemoRoute.run(router)
         }

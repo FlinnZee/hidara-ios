@@ -111,6 +111,16 @@ private struct LyricRow: View {
             .fixedSize(horizontal: false, vertical: true)
             .contentShape(Rectangle())
             .onTapGesture { player.seek(to: line.start); if !player.isPlaying { player.resume() } }
+            .contextMenu {
+                Button {
+                    guard let song = player.current else { return }
+                    Task { @MainActor in
+                        var cover: UIImage?
+                        if let u = song.thumbURL { cover = await ImageCache.shared.image(for: u) }
+                        if let image = LyricCard(song: song, lines: [line.text], cover: cover).render() { presentShare([image]) }
+                    }
+                } label: { Label("Share this line", systemImage: "square.and.arrow.up") }
+            }
             .transaction { $0.animation = nil }
     }
 }
@@ -181,4 +191,50 @@ private struct LyricsOptions: View {
 
 extension Array {
     subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
+
+/// A lyric share card: the cover's colours, the lines, and the song.
+struct LyricCard: View {
+    let song: Song
+    let lines: [String]
+    var cover: UIImage? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            HStack(spacing: 14) {
+                if let cover { Image(uiImage: cover).resizable().frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 10)) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(song.title).font(Theme.font(26, .bold)).lineLimit(1)
+                    Text(song.artistLine).font(Theme.font(20)).opacity(0.7).lineLimit(1)
+                }
+            }
+            ForEach(lines, id: \.self) { Text($0).font(Theme.font(44, .heavy)).fixedSize(horizontal: false, vertical: true) }
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                HidaraMark(color: .white).frame(width: 22, height: 22)
+                Text("hidara").font(.custom("Unbounded", size: 20).weight(.semibold))
+            }
+            .opacity(0.8)
+        }
+        .foregroundStyle(.white)
+        .padding(64)
+        .frame(width: 1080, height: 1350, alignment: .topLeading)
+        .background(LinearGradient(colors: [Theme.accent, Color(hex: 0x1A0A05)], startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+
+    @MainActor
+    func render() -> UIImage? {
+        let renderer = ImageRenderer(content: self)
+        renderer.scale = 1
+        return renderer.uiImage
+    }
+}
+
+/// The system share sheet, from wherever the person is.
+@MainActor
+func presentShare(_ items: [Any]) {
+    guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+          var top = scene.windows.first(where: \.isKeyWindow)?.rootViewController else { return }
+    while let presented = top.presentedViewController { top = presented }
+    top.present(UIActivityViewController(activityItems: items, applicationActivities: nil), animated: true)
 }
