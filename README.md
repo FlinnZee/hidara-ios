@@ -4,12 +4,16 @@ hidara, the music player, for iOS. Native SwiftUI, dark only, with Liquid Glass 
 
 ## What it does
 
-- Search and play songs, albums, artists and playlists from YouTube Music.
-- Plays in the background, from the lock screen and Control Center, and over AirPlay.
-- Falls back to JioSaavn when YouTube won't serve a song.
-- Synced lyrics (LRCLIB, SimpMusic, YouTube Music).
-- Liked songs, your own playlists, saved albums and artists, history.
-- An optional hidara account that keeps all of that the same on your phone and PC.
+- Search, Explore, moods and genres, albums, artists and playlists from YouTube Music, with JioSaavn when YouTube won't serve a song.
+- Background play, the lock screen, Control Center and AirPlay, crossfade, a sleep timer, and the queue kept between launches.
+- Synced lyrics (LRCLIB, SimpMusic, YouTube Music) with translation, romanisation and share cards. Lines never move; only the sung line lights up.
+- Sound effects: a 10-band equalizer, bass, drive, reverb, speed, and 8D, with the desktop and Android presets.
+- Liked songs, playlists (and Spotify playlist import), saved albums and artists, history, downloads, and music from the Files app.
+- Daily, mood and era mixes made on the phone, mixes from your own words, Wrapped, Best Part and moving covers.
+- An optional hidara account that keeps everything the same on your phone and PC, and carries on from your other device.
+- YouTube Music sign-in for your own Home, likes, playlists and history.
+- Last.fm and ListenBrainz scrobbling.
+- Friends, live listening, messages and the community. Chat never interrupts the music.
 
 ## Building
 
