@@ -323,6 +323,28 @@ final class Social {
         }
     }
 
+    // MARK: Wrapped on the profile
+
+    /// This year's Wrapped, for the profile (friends see it unless the person hides it). At most once a day.
+    func publishWrapped(force: Bool = false) async {
+        let d = UserDefaults.standard
+        if !force, Date().timeIntervalSince1970 - d.double(forKey: "social.wrappedAt") < 20 * 3600 { return }
+        let year = Calendar.current.component(.year, from: Date())
+        let w = WrappedStats.make(since: Calendar.current.date(from: DateComponents(year: year)))
+        guard w.plays > 0 else { return }
+        var body: JSONObject = [
+            "period": String(year), "minutes": w.minutes, "plays": w.plays, "songs": w.topSongs.count, "streak": w.streak,
+            "topSongs": w.topSongs.prefix(5).map { entry -> JSONObject in
+                var o: JSONObject = ["title": entry.0.title, "artist": entry.0.artistLine, "plays": entry.1]
+                if let t = entry.0.thumbnail, t.hasPrefix("https://") { o["thumb"] = t }
+                return o
+            },
+            "topArtists": w.topArtists.prefix(5).map { ["name": $0.0] as JSONObject },
+        ]
+        if let peak = w.peakHour { body["topHour"] = peak }
+        if (try? await call("PUT", "/v1/me/wrapped", body)) != nil { d.set(Date().timeIntervalSince1970, forKey: "social.wrappedAt") }
+    }
+
     // MARK: Presence
 
     func presenceOf(_ id: String) -> Presence? { presence[id] }
@@ -368,6 +390,7 @@ final class Social {
             await refreshFriends()
             await refreshCommunity()
             await catchUp()
+            await publishWrapped()
         }
     }
 

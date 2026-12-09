@@ -17,6 +17,10 @@ final class Player {
     private(set) var isLoading = false
     private(set) var duration: Double = 0
     private(set) var via: String?
+    private(set) var kbps = 0
+    /// Sleep timer: pause at this time, or when the current song ends.
+    var sleepAt: Date?
+    var sleepAfterSong = false
     var error: String?
     var repeatMode: RepeatMode = .off
     private(set) var shuffled = false
@@ -267,6 +271,7 @@ final class Player {
             item.audioMix = mix
         }
         via = stream.via
+        kbps = stream.kbps
         trace("start \(song.id) \(song.title) via \(stream.via)")
         if stream.durationMs > 0 { duration = Double(stream.durationMs) / 1000 }
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
@@ -345,6 +350,11 @@ final class Player {
 
     private func ended() {
         finishListen(completed: true)
+        if sleepAfterSong {
+            sleepAfterSong = false
+            pause()
+            return
+        }
         if repeatMode == .one {
             seek(to: 0)
             player.play()
@@ -388,6 +398,10 @@ final class Player {
         if Int(seconds) / 10 != Int(lastTick) / 10, isPlaying { trace("playing \(current?.id ?? "") at \(Int(seconds)) s, rate \(player.rate)") }
         lastTick = seconds
         clock.time = seconds
+        if let at = sleepAt, Date() >= at {
+            sleepAt = nil
+            pause()
+        }
         if isPlaying, let song = current, Date().timeIntervalSince(lastHandoff) > 30 {
             lastHandoff = Date()
             Handoff.shared.push(song, positionMs: Int64(seconds * 1000), playing: true)

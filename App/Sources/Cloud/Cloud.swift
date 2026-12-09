@@ -156,6 +156,29 @@ final class Cloud {
         } catch {}
     }
 
+    func update(name: String? = nil, bio: String? = nil) async throws {
+        guard let token else { return }
+        var body: JSONObject = [:]
+        if let name { body["name"] = name }
+        if let bio { body["bio"] = bio }
+        store(Profile(try await CloudAPI.call("PATCH", "/v1/me", token: token, body: body).at("user")))
+    }
+
+    func setAvatar(_ jpeg: Data) async throws {
+        guard let token else { return }
+        var request = URLRequest(url: URL(string: CloudAPI.base + "/v1/me/avatar")!)
+        request.httpMethod = "PUT"
+        request.httpBody = jpeg
+        request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let json = JSON.parse(data)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw CloudError(message: json.at("message").str ?? json.at("error").str ?? "That picture couldn't be used.", status: 0)
+        }
+        store(Profile(json.at("user")))
+    }
+
     func signOut() async {
         if let token { _ = try? await CloudAPI.call("POST", "/v1/logout", token: token) }
         endSession()

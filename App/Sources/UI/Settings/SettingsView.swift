@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 struct SettingsView: View {
@@ -16,6 +17,7 @@ struct SettingsView: View {
                             Text(p.handle.map { "@" + $0 } ?? p.email).font(Theme.caption).foregroundStyle(Theme.fg1)
                         }
                     }
+                    NavigationLink("Edit profile") { ProfileEditor() }
                     Button { cloud.syncNow() } label: {
                         HStack {
                             Text("Sync now")
@@ -287,6 +289,69 @@ private struct FriendsSection: View {
                 Toggle("Show friends what I'm playing", isOn: $settings.sharePresence)
             } header: { Text("Friends and chat") } footer: {
                 Text("Chat never interrupts your music: no sounds, and nothing plays on its own.")
+            }
+        }
+    }
+}
+
+/// Name, bio and picture, as friends and the community see them.
+private struct ProfileEditor: View {
+    @State private var name = Cloud.shared.profile?.name ?? ""
+    @State private var bio = Cloud.shared.profile?.bio ?? ""
+    @State private var photo: PhotosPickerItem?
+    @State private var busy = false
+    @State private var message: String?
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Spacer()
+                    PhotosPicker(selection: $photo, matching: .images) {
+                        Artwork(url: Cloud.shared.profile?.avatarURL, cornerRadius: 48, placeholder: "person.fill")
+                            .frame(width: 96, height: 96)
+                            .overlay(alignment: .bottomTrailing) {
+                                Image(systemName: "camera.fill").font(.system(size: 13)).padding(7).background(Theme.accent, in: Circle()).foregroundStyle(.black)
+                            }
+                    }
+                    Spacer()
+                }
+                .listRowBackground(Color.clear)
+            }
+            Section("Name") { TextField("Name", text: $name) }
+            Section {
+                TextField("A line or two about you and your music", text: $bio, axis: .vertical).lineLimit(3...8)
+            } header: { Text("Bio") } footer: { Text("\(bio.count) of 300") }
+            if let message { Text(message).foregroundStyle(Theme.fg1) }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.bg0)
+        .navigationTitle("Profile")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(busy ? "Saving…" : "Save") {
+                    busy = true
+                    Task {
+                        do { try await Cloud.shared.update(name: name.trimmed, bio: String(bio.prefix(300))); message = "Saved." }
+                        catch { message = error.localizedDescription }
+                        busy = false
+                    }
+                }
+                .disabled(busy || name.trimmed.isEmpty)
+            }
+        }
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
+                let side: CGFloat = 512
+                let scale = side / min(image.size.width, image.size.height)
+                let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+                let square = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+                    image.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height))
+                }
+                guard let jpeg = square.jpegData(compressionQuality: 0.85) else { return }
+                do { try await Cloud.shared.setAvatar(jpeg); message = "Picture updated." } catch { message = error.localizedDescription }
             }
         }
     }

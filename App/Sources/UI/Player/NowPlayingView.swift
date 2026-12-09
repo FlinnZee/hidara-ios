@@ -8,6 +8,7 @@ struct NowPlayingView: View {
     @State private var colors: [Color] = []
     @State private var coverImage: UIImage?
     @State private var bestPart: Double?
+    @State private var motion: URL?
 
     var body: some View {
         let player = Player.shared
@@ -46,6 +47,11 @@ struct NowPlayingView: View {
             guard let song = player.current else { return }
             bestPart = await BestPart.find(song.id, durationMs: song.durationMs)
         }
+        .task(id: player.current?.id) {
+            motion = nil
+            guard let song = player.current else { return }
+            motion = await MotionCovers.shared.clip(for: song)
+        }
     }
 
     private var backdrop: some View {
@@ -72,6 +78,7 @@ struct NowPlayingView: View {
     private func cover(_ song: Song) -> some View {
         let playing = Player.shared.isPlaying
         return Artwork(url: song.thumbnail, cornerRadius: 12)
+            .overlay { if let motion { LoopingVideo(url: motion).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) } }
             .aspectRatio(1, contentMode: .fit)
             .shadow(color: .black.opacity(0.45), radius: 30, y: 16)
             .scaleEffect(playing ? 1 : 0.82)
@@ -166,6 +173,8 @@ struct NowPlayingView: View {
                           tint: AppSettings.shared.fxOn && !AppSettings.shared.fx.isDefault ? Theme.accent.opacity(0.6) : nil) { router.soundOpen = true }
                     .glassID("sound", in: glassSpace)
                 Spacer()
+                SleepMenu()
+                Spacer()
                 RoutePicker().frame(width: 44, height: 44).glass(Circle(), interactive: true).glassID("route", in: glassSpace)
                 Spacer()
                 modeButton(.queue, icon: "list.bullet")
@@ -219,12 +228,39 @@ struct SeekBar: View {
             HStack {
                 Text(formatTime(time))
                 Spacer()
-                if let via = player.via { Text(via == "jiosaavn" ? "JioSaavn" : "YouTube").foregroundStyle(.white.opacity(0.4)) }
+                if let via = player.via {
+                    Text([via == "jiosaavn" ? "JioSaavn" : via == "download" ? "Downloaded" : "YouTube", player.kbps > 0 ? "\(player.kbps) kbps" : nil]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .foregroundStyle(.white.opacity(0.4))
+                }
                 Spacer()
                 Text("-" + formatTime(max(duration - time, 0)))
             }
             .font(Theme.font(12, .medium)).monospacedDigit()
             .foregroundStyle(.white.opacity(0.6))
         }
+    }
+}
+
+/// Sleep timer: pause after a while, or at the end of this song.
+struct SleepMenu: View {
+    var body: some View {
+        let player = Player.shared
+        let on = player.sleepAt != nil || player.sleepAfterSong
+        Menu {
+            ForEach([15, 30, 45, 60, 90], id: \.self) { m in
+                Button("\(m) minutes") { player.sleepAfterSong = false; player.sleepAt = Date().addingTimeInterval(Double(m) * 60) }
+            }
+            Button("End of this song") { player.sleepAt = nil; player.sleepAfterSong = true }
+            if on { Button("Turn off", role: .destructive) { player.sleepAt = nil; player.sleepAfterSong = false } }
+        } label: {
+            ZStack {
+                Image(systemName: on ? "moon.zzz.fill" : "moon.zzz").font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(on ? Theme.accent : .white)
+            }
+            .frame(width: 44, height: 44)
+            .glass(Circle(), interactive: true)
+        }
+        .accessibilityLabel("Sleep timer")
     }
 }

@@ -4,6 +4,7 @@ struct LibraryView: View {
     @Environment(Router.self) private var router
     @State private var naming = false
     @State private var newName = ""
+    @State private var importing = false
 
     var body: some View {
         let library = Library.shared
@@ -21,7 +22,10 @@ struct LibraryView: View {
                 HStack {
                     Text("Your playlists").font(Theme.headline)
                     Spacer()
-                    Button { newName = ""; naming = true } label: { Image(systemName: "plus").font(.system(size: 17, weight: .semibold)) }
+                    Menu {
+                        Button { newName = ""; naming = true } label: { Label("New playlist", systemImage: "plus") }
+                        Button { importing = true } label: { Label("Import from Spotify", systemImage: "square.and.arrow.down") }
+                    } label: { Image(systemName: "plus").font(.system(size: 17, weight: .semibold)) }
                         .foregroundStyle(Theme.accent)
                 }
                 .padding(.horizontal, Theme.gutter).padding(.bottom, 8)
@@ -75,6 +79,7 @@ struct LibraryView: View {
                 }
             }
         }
+        .sheet(isPresented: $importing) { SpotifyImportSheet() }
         .alert("New playlist", isPresented: $naming) {
             TextField("Name", text: $newName)
             Button("Cancel", role: .cancel) {}
