@@ -10,6 +10,7 @@ struct LyricsView: View {
     @State private var readingUntil = Date.distantPast
     @State private var activeIndex = -1
     @State private var topLine: Int?
+    @State private var extras: LyricsTranslator.Extras?
     private let tick = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -39,6 +40,7 @@ struct LyricsView: View {
             lyrics = nil
             activeIndex = -1
             topLine = nil
+            extras = nil
             lyrics = await LyricsService.shared.lyrics(for: song)
         }
     }
@@ -59,7 +61,9 @@ struct LyricsView: View {
             // A plain stack: songs have a few dozen lines, and every row must redraw when the sung line changes
             VStack(alignment: .leading, spacing: 22) {
                 ForEach(lines) { line in
-                    LyricRow(line: line, active: line.id == activeIndex)
+                    LyricRow(line: line, active: line.id == activeIndex,
+                             translated: AppSettings.shared.lyricsTranslate ? (extras?.translated[safe: line.id] ?? nil) : nil,
+                             romanised: AppSettings.shared.lyricsRomanise ? (extras?.romanised[safe: line.id] ?? nil) : nil)
                 }
                 Text("Lyrics from \(source)").font(Theme.caption).foregroundStyle(.white.opacity(0.4)).padding(.top, 12)
             }
@@ -72,6 +76,12 @@ struct LyricsView: View {
         .onScrollPhaseChange { _, phase in
             if phase == .interacting || phase == .decelerating { readingUntil = Date().addingTimeInterval(5) }
         }
+        .task(id: "\(song.id)|\(AppSettings.shared.lyricsTranslate)|\(AppSettings.shared.lyricsRomanise)|\(AppSettings.shared.lyricsLanguage)") {
+            let settings = AppSettings.shared
+            guard settings.lyricsTranslate || settings.lyricsRomanise else { return }
+            extras = await LyricsTranslator.shared.extras(key: song.id, lines: lines.map(\.text), to: settings.lyricsLanguage)
+        }
+        .overlay(alignment: .topTrailing) { LyricsOptions() }
         .onReceive(tick) { _ in
             let now = Lrc.active(lines, at: Player.shared.clock.time + 0.15)
             guard now != activeIndex else { return }
@@ -85,12 +95,18 @@ struct LyricsView: View {
 private struct LyricRow: View {
     let line: LyricLine
     let active: Bool
+    var translated: String? = nil
+    var romanised: String? = nil
 
     var body: some View {
         let player = Player.shared
-        Text(line.text.isEmpty ? "\u{2022}\u{2022}\u{2022}" : line.text)
-            .font(Theme.font(30, .bold))
-            .foregroundStyle(.white.opacity(active ? 1 : 0.32))
+        VStack(alignment: .leading, spacing: 4) {
+            Text(line.text.isEmpty ? "\u{2022}\u{2022}\u{2022}" : line.text)
+                .font(Theme.font(30, .bold))
+                .foregroundStyle(.white.opacity(active ? 1 : 0.32))
+            if let romanised { Text(romanised).font(Theme.font(17, .semibold)).foregroundStyle(.white.opacity(active ? 0.75 : 0.25)) }
+            if let translated { Text(translated).font(Theme.font(17, .medium)).foregroundStyle(.white.opacity(active ? 0.65 : 0.22)) }
+        }
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .contentShape(Rectangle())
@@ -138,4 +154,31 @@ struct QueueView: View {
             .environment(\.editMode, .constant(.inactive))
         }
     }
+}
+
+/// Translate and romanise switches, and the language to translate into.
+private struct LyricsOptions: View {
+    static let languages: [(String, String)] = [
+        ("en", "English"), ("si", "Sinhala"), ("ta", "Tamil"), ("hi", "Hindi"), ("es", "Spanish"), ("fr", "French"), ("de", "German"),
+        ("ja", "Japanese"), ("ko", "Korean"), ("zh-CN", "Chinese"), ("pt", "Portuguese"), ("ar", "Arabic"), ("ru", "Russian"),
+    ]
+
+    var body: some View {
+        @Bindable var settings = AppSettings.shared
+        Menu {
+            Toggle("Translate", isOn: $settings.lyricsTranslate)
+            Toggle("Romanise", isOn: $settings.lyricsRomanise)
+            Picker("Translate into", selection: $settings.lyricsLanguage) {
+                ForEach(Self.languages, id: \.0) { Text($0.1).tag($0.0) }
+            }
+        } label: {
+            Image(systemName: "character.bubble").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 36, height: 36).glass(Circle(), interactive: true)
+        }
+        .padding(.top, 4)
+    }
+}
+
+extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }

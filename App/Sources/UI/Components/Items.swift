@@ -11,6 +11,8 @@ enum Route: Hashable {
     case downloads
     case wrapped
     case mix(String)
+    case category(String, String?, String)
+    case moods
     case settings
 }
 

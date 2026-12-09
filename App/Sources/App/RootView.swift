@@ -10,6 +10,9 @@ struct RootView: View {
             Tab("Home", systemImage: "house.fill", value: AppTab.home) {
                 NavigationStack(path: $router.home) { HomeView().withRoutes() }
             }
+            Tab("Explore", systemImage: "square.grid.2x2.fill", value: AppTab.explore) {
+                NavigationStack(path: $router.explore) { ExploreView().withRoutes() }
+            }
             Tab("Library", systemImage: "square.stack.fill", value: AppTab.library) {
                 NavigationStack(path: $router.library) { LibraryView().withRoutes() }
             }

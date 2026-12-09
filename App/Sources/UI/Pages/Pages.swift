@@ -3,9 +3,14 @@ import SwiftUI
 /// Loads a page once and shows loading and failure the same way everywhere.
 struct Loader<Value, Content: View>: View {
     let load: () async throws -> Value
-    @ViewBuilder let content: (Value) -> Content
+    let content: (Value) -> Content
     @State private var value: Value?
     @State private var error: String?
+
+    init(load: @escaping () async throws -> Value, @ViewBuilder content: @escaping (Value) -> Content) {
+        self.load = load
+        self.content = content
+    }
 
     var body: some View {
         Group {
@@ -166,6 +171,8 @@ struct RouteView: View {
         case .downloads: DownloadsView()
         case .wrapped: WrappedView()
         case .mix(let id): MixView(id: id)
+        case .category(let id, let params, let title): CategoryView(browseId: id, params: params, title: title)
+        case .moods: MoodsView()
         }
     }
 }

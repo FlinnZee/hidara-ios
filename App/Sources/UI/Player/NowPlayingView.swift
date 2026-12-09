@@ -7,6 +7,7 @@ struct NowPlayingView: View {
     @Namespace private var glassSpace
     @State private var colors: [Color] = []
     @State private var coverImage: UIImage?
+    @State private var bestPart: Double?
 
     var body: some View {
         let player = Player.shared
@@ -28,7 +29,7 @@ struct NowPlayingView: View {
                         compactHeader(song)
                         QueueView().frame(maxHeight: .infinity)
                     }
-                    SeekBar().padding(.top, 18)
+                    SeekBar(bestPart: bestPart).padding(.top, 18)
                     transport.padding(.vertical, 18)
                     bottomRow.padding(.bottom, 8)
                 }
@@ -40,6 +41,11 @@ struct NowPlayingView: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: Bindable(router).soundOpen) { SoundView().presentationDetents([.medium, .large]) }
         .task(id: player.current?.thumbnail) { await loadColors(player.current?.thumbnail) }
+        .task(id: player.current?.id) {
+            bestPart = nil
+            guard let song = player.current else { return }
+            bestPart = await BestPart.find(song.id, durationMs: song.durationMs)
+        }
     }
 
     private var backdrop: some View {
@@ -77,6 +83,15 @@ struct NowPlayingView: View {
         let library = Library.shared
         return HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
+                if let bestPart {
+                    Button { Player.shared.seek(to: bestPart) } label: {
+                        Label("Best part", systemImage: "flame.fill").font(Theme.font(12, .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                    }
+                    .buttonStyle(.plain)
+                    .glass(Capsule(), tint: Theme.accent.opacity(0.5), interactive: true)
+                    .padding(.bottom, 4)
+                }
                 Text(song.title).font(Theme.font(21, .bold)).foregroundStyle(.white).lineLimit(1)
                 Button {
                     if let id = song.artists.first(where: { $0.id?.hasPrefix("UC") == true })?.id { router.open(.artist(id)) }
@@ -169,6 +184,7 @@ struct NowPlayingView: View {
 
 /// The seek bar: drag anywhere on it; the times sit under it.
 struct SeekBar: View {
+    var bestPart: Double? = nil
     @State private var dragging: Double?
 
     var body: some View {
@@ -181,6 +197,10 @@ struct SeekBar: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.22))
                     Capsule().fill(.white.opacity(dragging == nil ? 0.9 : 1)).frame(width: geo.size.width * fraction)
+                    if let bestPart, duration > 1 {
+                        Circle().fill(Theme.accent).frame(width: 6, height: 6)
+                            .offset(x: geo.size.width * min(bestPart / duration, 1) - 3)
+                    }
                 }
                 .frame(height: dragging == nil ? 6 : 10)
                 .frame(maxHeight: .infinity)

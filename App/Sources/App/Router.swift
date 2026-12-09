@@ -1,7 +1,7 @@
 import Observation
 import SwiftUI
 
-enum AppTab: Hashable { case home, search, library }
+enum AppTab: Hashable { case home, explore, search, library, friends }
 enum NowPlayingMode: Hashable { case cover, lyrics, queue }
 
 /// Where the person is: the tab, each tab's page stack, and Now Playing.
@@ -10,6 +10,8 @@ enum NowPlayingMode: Hashable { case cover, lyrics, queue }
 final class Router {
     var tab: AppTab = .home
     var home: [Route] = []
+    var explore: [Route] = []
+    var friends: [Route] = []
     var search: [Route] = []
     var library: [Route] = []
     var nowPlaying = false
@@ -24,6 +26,8 @@ final class Router {
         nowPlaying = false
         switch tab {
         case .home: home.append(route)
+        case .explore: explore.append(route)
+        case .friends: friends.append(route)
         case .search: search.append(route)
         case .library: library.append(route)
         }

@@ -165,3 +165,18 @@ enum SearchFilter: String, CaseIterable, Identifiable {
         }
     }
 }
+
+/// A tile that opens a page of shelves: a mood, a genre, "Charts". `color` is YouTube Music's own (ARGB).
+struct Category: Hashable, Identifiable {
+    var title: String
+    var browseId: String
+    var params: String?
+    var color: UInt32?
+    var id: String { browseId + (params ?? "") }
+}
+
+struct ExplorePage {
+    var shortcuts: [Category]
+    var moods: [Category]
+    var shelves: [Shelf]
+}

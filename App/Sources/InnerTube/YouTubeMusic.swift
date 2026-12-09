@@ -78,6 +78,36 @@ final class YouTubeMusic: @unchecked Sendable {
         return shelves
     }
 
+    private func category(_ node: JSON) -> Category? {
+        let b = node.at("musicNavigationButtonRenderer")
+        guard b.exists, let title = b.at("buttonText").text else { return nil }
+        let endpoint = b.at("clickCommand", "browseEndpoint")
+        guard let id = endpoint.at("browseId").str else { return nil }
+        return Category(title: title, browseId: id, params: endpoint.at("params").str,
+                        color: b.at("solid", "leftStripeColor").int64.map { UInt32(truncatingIfNeeded: $0) })
+    }
+
+    /// Explore: New releases, Charts and Moods as shortcuts, the moods themselves, then shelves.
+    func explore() async throws -> ExplorePage {
+        let all = sections(try await api.browse("FEmusic_explore"))
+        let shortcuts = all.first { $0.at("gridRenderer").exists }?.at("gridRenderer", "items").arr.compactMap(category) ?? []
+        let moods = all.flatMap { $0.at("musicCarouselShelfRenderer", "contents").arr.compactMap(category) }
+        return ExplorePage(shortcuts: shortcuts, moods: moods, shelves: all.compactMap { Parse.shelf($0) })
+    }
+
+    func moodsAndGenres() async throws -> [(String, [Category])] {
+        sections(try await api.browse("FEmusic_moods_and_genres")).compactMap { s in
+            let grid = s.at("gridRenderer")
+            guard grid.exists else { return nil }
+            let tiles = grid.at("items").arr.compactMap(category)
+            return tiles.isEmpty ? nil : (grid.at("header", "gridHeaderRenderer", "title").text ?? "", tiles)
+        }
+    }
+
+    func categoryPage(_ browseId: String, params: String?) async throws -> [Shelf] {
+        sections(try await api.browse(browseId, params: params)).compactMap { Parse.shelf($0) }
+    }
+
     func album(_ browseId: String) async throws -> AlbumPage {
         let response = try await api.browse(browseId)
         var header = response.find("musicResponsiveHeaderRenderer")
