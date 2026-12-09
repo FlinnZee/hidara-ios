@@ -68,6 +68,7 @@ final class Player {
                 guard let self, let raw, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
                 if type == .began {
                     self.isPlaying = false
+                    JamDriver.shared.stoppedHere()
                 } else if AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) {
                     self.resume()
                 }
@@ -100,11 +101,16 @@ final class Player {
         try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
     }
 
+    /// Plain playback again, after a voice message borrowed the session for the microphone.
+    func restoreSession() { configureSession() }
+
     // MARK: Queue
 
     /// Plays `songs` from `start`. A single song is followed by its radio.
     func play(_ songs: [Song], from start: Int = 0, radio: Bool? = nil) {
         guard songs.indices.contains(start) else { return }
+        // In a Jam the room's host says what plays: a song picked here joins the room's queue
+        if JamDriver.shared.active { JamDriver.shared.add([songs[start]]); return }
         songs.forEach(library.remember)
         finishListen()
         queue = songs
@@ -118,12 +124,14 @@ final class Player {
     }
 
     func playNext(_ song: Song) {
+        if JamDriver.shared.active { JamDriver.shared.add([song], next: true); return }
         library.remember(song)
         if queue.isEmpty { play([song]); return }
         queue.insert(song, at: index + 1)
     }
 
     func addToQueue(_ song: Song) {
+        if JamDriver.shared.active { JamDriver.shared.add([song]); return }
         library.remember(song)
         if queue.isEmpty { play([song], radio: false); return }
         queue.append(song)
@@ -131,6 +139,7 @@ final class Player {
 
     func jump(to i: Int) {
         guard queue.indices.contains(i) else { return }
+        if JamDriver.shared.active { JamDriver.shared.jump(to: i); return }
         finishListen()
         index = i
         load(autoplay: true)
@@ -138,11 +147,14 @@ final class Player {
 
     func removeFromQueue(at i: Int) {
         guard queue.indices.contains(i), i != index else { return }
+        if JamDriver.shared.active { JamDriver.shared.remove(at: i); return }
         queue.remove(at: i)
         if i < index { index -= 1 }
     }
 
     func moveInQueue(from: IndexSet, to: Int) {
+        // A Jam's queue is in the room's order
+        guard !JamDriver.shared.active else { return }
         let currentId = current?.id
         var upcoming = upNext
         upcoming.move(fromOffsets: from, toOffset: to)
@@ -151,7 +163,7 @@ final class Player {
     }
 
     func toggleShuffle() {
-        guard let now = current else { return }
+        guard let now = current, !JamDriver.shared.active else { return }
         if shuffled {
             let rest = original.filter { s in s.id != now.id }
             queue = [now] + rest
@@ -165,6 +177,7 @@ final class Player {
     }
 
     func cycleRepeat() {
+        guard !JamDriver.shared.active else { return }
         switch repeatMode {
         case .off: repeatMode = .all
         case .all: repeatMode = .one
@@ -177,6 +190,19 @@ final class Player {
     func toggle() { isPlaying ? pause() : resume() }
 
     func resume() {
+        if JamDriver.shared.active { JamDriver.shared.play() } else { playHere() }
+    }
+
+    func pause() {
+        if JamDriver.shared.active { JamDriver.shared.pause() } else { pauseHere() }
+    }
+
+    func seek(to seconds: Double) {
+        if JamDriver.shared.active { JamDriver.shared.seek(to: seconds) } else { seekHere(to: seconds) }
+    }
+
+    /// Plays on this phone, whatever a Jam's room is doing.
+    func playHere() {
         guard current != nil else { return }
         if player.currentItem == nil {
             let at = restoredPosition
@@ -185,7 +211,7 @@ final class Player {
             if let at, let id = current?.id {
                 Task {
                     try? await Task.sleep(for: .seconds(1.2))
-                    if current?.id == id { seek(to: at) }
+                    if current?.id == id { seekHere(to: at) }
                 }
             }
             return
@@ -194,9 +220,10 @@ final class Player {
         player.play()
         isPlaying = true
         updateNowPlaying()
+        if let song = current { Social.shared.nowPlaying(song, playing: true) }
     }
 
-    func pause() {
+    func pauseHere() {
         player.pause()
         outgoing?.pause()
         isPlaying = false
@@ -209,6 +236,7 @@ final class Player {
 
     func next() {
         guard !queue.isEmpty else { return }
+        if JamDriver.shared.active { JamDriver.shared.next(); return }
         finishListen()
         if index + 1 < queue.count {
             index += 1
@@ -223,13 +251,14 @@ final class Player {
     }
 
     func previous() {
+        if JamDriver.shared.active { JamDriver.shared.previous(); return }
         if clock.time > 4 || index == 0 { seek(to: 0); return }
         finishListen()
         index -= 1
         load(autoplay: true)
     }
 
-    func seek(to seconds: Double) {
+    func seekHere(to seconds: Double) {
         let t = max(0, seconds)
         clock.time = t
         lastTick = t
@@ -241,7 +270,7 @@ final class Player {
 
     // MARK: Loading
 
-    private func load(autoplay: Bool) {
+    private func load(autoplay: Bool, from startAt: Double = 0) {
         guard let song = current else { return }
         loadTask?.cancel()
         // A jump while a crossfade runs ends the fade at once
@@ -253,8 +282,8 @@ final class Player {
         }
         player.pause()
         player.replaceCurrentItem(with: nil)
-        clock.time = 0
-        lastTick = 0
+        clock.time = startAt
+        lastTick = startAt
         jumps += 1
         listenedMs = 0
         duration = Double(song.durationMs ?? 0) / 1000
@@ -265,14 +294,14 @@ final class Player {
         updateNowPlaying()
         if let file = LocalMusic.shared.url(song.id) ?? Downloads.shared.localURL(song.id) {
             start(ResolvedStream(videoId: song.id, url: file, mimeType: "audio/mp4", kbps: 0, expiresAt: .distantFuture,
-                                 durationMs: song.durationMs ?? 0, headers: [:], via: "download"), song: song, autoplay: autoplay)
+                                 durationMs: song.durationMs ?? 0, headers: [:], via: "download"), song: song, autoplay: autoplay, from: startAt)
             return
         }
         loadTask = Task { [weak self] in
             do {
                 let stream = try await StreamResolver.shared.resolve(song)
                 guard let self, !Task.isCancelled, self.current?.id == song.id else { return }
-                self.start(stream, song: song, autoplay: autoplay)
+                self.start(stream, song: song, autoplay: autoplay, from: startAt)
             } catch {
                 guard let self, !Task.isCancelled, self.current?.id == song.id else { return }
                 self.failed(song, message: error.localizedDescription)
@@ -280,7 +309,7 @@ final class Player {
         }
     }
 
-    private func start(_ stream: ResolvedStream, song: Song, autoplay: Bool) {
+    private func start(_ stream: ResolvedStream, song: Song, autoplay: Bool, from startAt: Double = 0) {
         let asset = stream.url.isFileURL ? AVURLAsset(url: stream.url)
             : AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": stream.headers])
         let item = AVPlayerItem(asset: asset)
@@ -318,6 +347,9 @@ final class Player {
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.ended() }
         }
+        if startAt > 0 {
+            item.seek(to: CMTime(seconds: startAt, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil)
+        }
         player.replaceCurrentItem(with: item)
         player.defaultRate = AppSettings.shared.playbackRate
         if autoplay {
@@ -347,7 +379,7 @@ final class Player {
                 load(autoplay: true)
                 if at > 1 {
                     try? await Task.sleep(for: .seconds(1.5))
-                    if current?.id == song.id { seek(to: at) }
+                    if current?.id == song.id { seekHere(to: at) }
                 }
             } else {
                 failed(song, message: message)
@@ -361,6 +393,11 @@ final class Player {
         error = message
         trace("can't play \(song.id): \(message)")
         updateNowPlaying()
+        // In a Jam the host's phone moves the room on; anyone else sees why and can try again
+        if JamDriver.shared.active {
+            JamDriver.shared.songFailed()
+            return
+        }
         // Carry on with the rest of the queue rather than stopping the music
         if index + 1 < queue.count {
             Task {
@@ -372,13 +409,20 @@ final class Player {
 
     private func ended() {
         finishListen(completed: true)
+        if JamDriver.shared.active {
+            // The song ran out here; the room says when the next begins
+            isPlaying = false
+            updateNowPlaying()
+            JamDriver.shared.songEnded()
+            return
+        }
         if sleepAfterSong {
             sleepAfterSong = false
-            pause()
+            pauseHere()
             return
         }
         if repeatMode == .one {
-            seek(to: 0)
+            seekHere(to: 0)
             player.play()
             return
         }
@@ -422,13 +466,14 @@ final class Player {
         clock.time = seconds
         if let at = sleepAt, Date() >= at {
             sleepAt = nil
-            pause()
+            pauseHere()
+            JamDriver.shared.stoppedHere()
         }
         if isPlaying, let song = current, Date().timeIntervalSince(lastHandoff) > 30 {
             lastHandoff = Date()
             Handoff.shared.push(song, positionMs: Int64(seconds * 1000), playing: true)
         }
-        let fade = AppSettings.shared.crossfade
+        let fade = JamDriver.shared.active ? 0 : AppSettings.shared.crossfade
         if fade > 0, isPlaying, !isLoading, outgoing == nil, duration > fade * 2, duration - seconds <= fade, repeatMode != .one,
            index + 1 < queue.count {
             beginCrossfade()
@@ -468,6 +513,8 @@ final class Player {
 
     /// Keeps the queue and the place in it, so the next launch carries on (paused) where this one was.
     func saveQueue() {
+        // A Jam's queue is the room's; what was on before it is what comes back
+        guard !JamDriver.shared.active else { return }
         let saved = SavedQueue(songs: Array(queue.prefix(500)), index: min(index, max(queue.count - 1, 0)), position: clock.time, radio: radioSeed)
         let url = Self.queueFile
         Task.detached(priority: .utility) {
@@ -486,6 +533,96 @@ final class Player {
         restoredPosition = saved.position > 3 ? saved.position : nil
         duration = Double(saved.songs[saved.index].durationMs ?? 0) / 1000
         isPlaying = false
+    }
+
+    // MARK: In a Jam
+
+    /// What was on before a Jam, to go back to afterwards.
+    struct Before {
+        var queue: [Song]
+        var original: [Song]
+        var index: Int
+        var position: Double
+        var radio: String?
+        var shuffled: Bool
+        var repeatMode: RepeatMode
+    }
+
+    /// The song is loaded and can be steered.
+    var ready: Bool { player.currentItem?.status == .readyToPlay }
+    /// Sound is coming out right now.
+    var sounding: Bool { player.timeControlStatus == .playing }
+    var hasItem: Bool { player.currentItem != nil }
+
+    /// The room takes the player: what was on is put aside, and the radio, shuffle and repeat rest.
+    func enterJam() -> Before? {
+        finishListen()
+        let before = queue.isEmpty ? nil : Before(queue: queue, original: original, index: index, position: clock.time, radio: radioSeed,
+                                                  shuffled: shuffled, repeatMode: repeatMode)
+        radioSeed = nil
+        shuffled = false
+        repeatMode = .off
+        sleepAfterSong = false
+        applyRate()
+        return before
+    }
+
+    /// Back to what was on before the Jam, paused where it was. With nothing before, the song that was playing stays, paused.
+    func leaveJam(_ before: Before?) {
+        finishListen()
+        loadTask?.cancel()
+        player.pause()
+        if let before {
+            player.replaceCurrentItem(with: nil)
+            queue = before.queue
+            original = before.original
+            index = before.index
+            radioSeed = before.radio
+            shuffled = before.shuffled
+            repeatMode = before.repeatMode
+            clock.time = before.position
+            lastTick = before.position
+            restoredPosition = before.position > 3 ? before.position : nil
+            duration = Double(current?.durationMs ?? 0) / 1000
+            isLoading = false
+            error = nil
+        } else if let song = current {
+            queue = [song]
+            original = [song]
+            index = 0
+        }
+        isPlaying = false
+        jumps += 1
+        applyRate()
+        updateNowPlaying()
+    }
+
+    /// The room's queue takes the place of this one. The song that's on plays on untouched.
+    func follow(_ songs: [Song], index at: Int) {
+        songs.forEach(library.remember)
+        queue = songs
+        original = songs
+        index = min(max(at, 0), max(songs.count - 1, 0))
+        guard songs.isEmpty else { return }
+        finishListen()
+        loadTask?.cancel()
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        clock.time = 0
+        lastTick = 0
+        duration = 0
+        isPlaying = false
+        isLoading = false
+        updateNowPlaying()
+    }
+
+    /// Loads the room's song at `i`, that far into it.
+    func cue(_ i: Int, from seconds: Double, autoplay: Bool) {
+        guard queue.indices.contains(i) else { return }
+        finishListen()
+        index = i
+        retried.removeAll()
+        load(autoplay: autoplay, from: max(seconds, 0))
     }
 
     // MARK: Crossfade

@@ -31,6 +31,8 @@ struct RootView: View {
                 .presentationDragIndicator(.hidden)
                 .presentationBackground(.black)
         }
+        .modifier(NoticeBanner())
+        .modifier(MilestoneCelebration())
         .environment(router)
         .preferredColorScheme(.dark)
         .onChange(of: phase) { _, now in
@@ -40,7 +42,12 @@ struct RootView: View {
                 Social.shared.connect()
                 Task { await YouTubeAccount.shared.sync() }
             }
-            if now == .background { Player.shared.saveListen(); Player.shared.saveQueue(); Library.shared.save() }
+            if now == .background {
+                Player.shared.saveListen()
+                Player.shared.saveQueue()
+                Library.shared.save()
+                Social.shared.flush()
+            }
         }
         .overlay { if AppHold.shared.active { HoldView().ignoresSafeArea() } }
         .fullScreenCover(isPresented: Binding(get: { !AppSettings.shared.welcomed && UserDefaults.standard.string(forKey: "screen") == nil },
@@ -48,6 +55,7 @@ struct RootView: View {
         .task {
             await AppHold.shared.check()
             await Updates.shared.check()
+            JamDriver.shared.watch()
             Social.shared.connect()
             DemoRoute.run(router)
         }
@@ -63,6 +71,8 @@ private extension View {
 /// The mini player: the tab bar's bottom accessory on iOS 26 (it rides the Liquid Glass bar and
 /// shrinks into it while scrolling), a glass pill above the tab bar before that.
 private struct PlayerAccessory: ViewModifier {
+    @Environment(Router.self) private var router
+
     func body(content: Content) -> some View {
         if #available(iOS 26.1, *) {
             content
@@ -74,7 +84,7 @@ private struct PlayerAccessory: ViewModifier {
                 .tabViewBottomAccessory { MiniPlayer(inAccessory: true) }
         } else {
             content.safeAreaInset(edge: .bottom, spacing: 0) {
-                if Player.shared.current != nil {
+                if Player.shared.current != nil, !router.inRoom {
                     MiniPlayer()
                         .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .padding(.horizontal, 10)

@@ -24,8 +24,24 @@ enum DemoRoute {
                 router.tab = .library
             case "explore":
                 router.tab = .explore
-            case "friends":
+            case "teaser":
                 router.tab = .friends
+            case "friends", "chat", "channel", "announce", "community", "person", "jam", "jamhost", "jams", "milestone":
+                Samples.start(celebrate: screen == "milestone")
+                router.tab = .friends
+                try? await Task.sleep(for: .seconds(2))
+                switch screen {
+                case "chat": router.friends = [.chat("dm:u-maya:u-me", "Maya")]
+                case "channel": router.friends = [.chat("ch:general", "#general")]
+                case "announce": router.friends = [.chat("ch:announcements", "#announcements")]
+                case "community": router.friends = [.community]
+                case "person": router.friends = [.person("u-maya")]
+                case "jams": router.friends = [.jams]
+                case "jam", "jamhost":
+                    Samples.startJam(host: screen == "jamhost")
+                    router.friends = [.jam]
+                default: break
+                }
             case "spotify":
                 router.tab = .library
             case "settings":
@@ -56,7 +72,7 @@ enum DemoRoute {
                 if screen == "lyrics" {
                     // Into the song, so a sung line is lit
                     try? await Task.sleep(for: .seconds(9))
-                    Player.shared.seek(to: 62)
+                    Player.shared.seek(to: 82)
                 }
             case "sound", "eightd":
                 guard let song = await demoSong() else { return }

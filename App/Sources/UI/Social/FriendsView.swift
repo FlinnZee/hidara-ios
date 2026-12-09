@@ -1,393 +1,461 @@
 import SwiftUI
 
+/// The Friends tab. Signed out: what an account brings, no pressure. Signed in without a
+/// handle: pick one. Then: requests, who's listening now, Jams, the community, chats and friends.
 struct FriendsView: View {
-    @Environment(Router.self) private var router
-    @State private var query = ""
-    @State private var found: [Person] = []
-    @State private var showAccount = false
-
     var body: some View {
-        let social = Social.shared
         let cloud = Cloud.shared
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if !cloud.signedIn {
-                    MessageView(title: "Friends and chat", message: "Sign in to your hidara account to see what friends are playing, message them and join the community.",
-                                action: ("Sign in", { showAccount = true }))
-                        .padding(.top, 12)
-                } else if cloud.profile?.handle == nil {
-                    HandleSetup()
-                } else {
-                    if !query.trimmed.isEmpty {
-                        ForEach(found) { p in PersonRow(person: p) { router.open(.person(p.id)) } }
-                        if found.isEmpty { Text("Nobody found yet.").font(Theme.body).foregroundStyle(Theme.fg2).padding(Theme.gutter) }
-                    } else {
-                        communityRow.padding(.bottom, 12)
-                        if !social.incoming.isEmpty {
-                            header("Friend requests")
-                            ForEach(social.incoming) { e in
-                                HStack {
-                                    PersonRow(person: e.person) { router.open(.person(e.person.id)) }
-                                    Button("Accept") { Task { try? await social.addFriend(e.person.id) } }
-                                        .font(Theme.font(14, .semibold)).glassButton(prominent: true).tint(Theme.accent)
-                                    Button { Task { try? await social.removeFriend(e.person.id) } } label: { Image(systemName: "xmark") }
-                                        .foregroundStyle(Theme.fg2).padding(.trailing, Theme.gutter)
-                                }
-                            }
-                        }
-                        header("Friends")
-                        if social.friends.isEmpty {
-                            Text("Search for someone by name or @handle to add them.").font(Theme.body).foregroundStyle(Theme.fg2)
-                                .padding(.horizontal, Theme.gutter).padding(.bottom, 12)
-                        }
-                        ForEach(social.friends) { e in FriendRow(entry: e) }
-                        if !social.outgoing.isEmpty {
-                            header("Waiting for them")
-                            ForEach(social.outgoing) { e in PersonRow(person: e.person, detail: "Request sent") { router.open(.person(e.person.id)) } }
-                        }
-                    }
+        Group {
+            if !cloud.signedIn || cloud.profile == nil {
+                Teaser()
+            } else if cloud.profile?.suspended == true {
+                ScrollView {
+                    MessageView(title: "Friends", message: "Friends and chat are turned off for this account.").padding(.top, 12)
                 }
+            } else if cloud.profile?.handle == nil {
+                ScrollView { HandleSetup() }
+            } else {
+                FriendsHome()
             }
-            .padding(.bottom, 24)
         }
         .background(Theme.bg0)
         .navigationTitle("Friends")
-        .searchable(text: $query, prompt: "Find people")
-        .task(id: query) {
-            guard !query.trimmed.isEmpty else { found = []; return }
-            try? await Task.sleep(for: .milliseconds(300))
-            found = await Social.shared.search(query)
-        }
-        .refreshable { await social.refreshFriends(); await social.refreshCommunity() }
-        .task {
-            if social.ready {
-                MessageAlerts.ask()
-                await social.refreshFriends()
-            }
-        }
-        .sheet(isPresented: $showAccount) { AccountSheet() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Circle().fill(social.online ? Color.green : Theme.fg3).frame(width: 8, height: 8)
-                    .accessibilityLabel(social.online ? "Connected" : "Not connected")
-            }
-        }
-    }
-
-    private func header(_ title: String) -> some View {
-        Text(title).font(Theme.headline).padding(.horizontal, Theme.gutter).padding(.top, 16).padding(.bottom, 6)
-    }
-
-    private var communityRow: some View {
-        Button { router.open(.community) } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "person.3.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 48, height: 48).background(Color(hex: 0xB18CFF).gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("hidara community").font(Theme.font(17, .semibold)).foregroundStyle(Theme.fg0)
-                    Text(Social.shared.member ? "\(Social.shared.memberCount) members" : "Talk music with everyone on hidara")
-                        .font(Theme.caption).foregroundStyle(Theme.fg2)
-                }
-                Spacer()
-                let unread = Social.shared.unread.filter { $0.key.hasPrefix("ch:") }.values.reduce(0, +)
-                if unread > 0 { Badge(count: unread) }
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.fg3)
-            }
-            .padding(.horizontal, Theme.gutter).padding(.top, 8).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
-struct Badge: View {
-    let count: Int
-    var body: some View {
-        Text(count > 99 ? "99+" : "\(count)").font(Theme.font(12, .bold)).foregroundStyle(.black)
-            .padding(.horizontal, 7).padding(.vertical, 2).background(Theme.accent, in: Capsule())
-    }
+// MARK: Signed out
+
+private enum AccountEntry: String, Identifiable {
+    case create, signIn
+    var id: String { rawValue }
 }
 
-struct Avatar: View {
-    let person: Person
-    var size: CGFloat = 44
-    var online: Bool? = nil
+private struct Teaser: View {
+    @State private var entry: AccountEntry?
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            if person.avatarURL != nil {
-                Artwork(url: person.avatarURL, cornerRadius: size / 2, placeholder: "person.fill").frame(width: size, height: size)
-            } else {
-                Circle().fill(Theme.bg3).frame(width: size, height: size)
-                    .overlay(Text(String(person.name.prefix(1)).uppercased()).font(Theme.font(size * 0.42, .bold)).foregroundStyle(Theme.fg1))
-            }
-            if online == true {
-                Circle().fill(Color.green).frame(width: size * 0.28, height: size * 0.28).overlay(Circle().stroke(Theme.bg0, lineWidth: 2))
-            }
-        }
-    }
-}
-
-struct PersonRow: View {
-    let person: Person
-    var detail: String? = nil
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 12) {
-                Avatar(person: person, size: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text(person.name).font(Theme.rowTitle).foregroundStyle(Theme.fg0).lineLimit(1)
-                        if let badge = person.badge { BadgeMark(badge: badge) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                // A glimpse of what friends look like, softly out of focus
+                VStack(spacing: 10) {
+                    ForEach(Array([("Maya", 0.9), ("Kavi", 0.7), ("Jules", 0.5)].enumerated()), id: \.offset) { _, sample in
+                        HStack(spacing: 12) {
+                            Avatar(person: Person(id: sample.0, name: sample.0), size: 44, online: true)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(sample.0).font(Theme.font(17, .semibold)).foregroundStyle(Theme.fg0)
+                                Capsule().fill(Theme.bg3).frame(width: 140, height: 9)
+                            }
+                            Spacer()
+                        }
+                        .padding(12)
+                        .background(Theme.bg1.opacity(sample.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
-                    Text(detail ?? person.handle.map { "@" + $0 } ?? "").font(Theme.caption).foregroundStyle(Theme.fg2).lineLimit(1)
                 }
-                Spacer()
+                .blur(radius: 5)
+                .padding(.horizontal, Theme.gutter).padding(.vertical, 8)
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Music is better with friends").font(Theme.font(28, .heavy)).foregroundStyle(Theme.fg0)
+                    Text("With a free hidara account you can see what friends are playing right now, chat about it, and join the hidara community.")
+                        .font(Theme.body).foregroundStyle(Theme.fg1).padding(.top, 8).padding(.bottom, 18)
+                    perk("dot.radiowaves.left.and.right", "Listening now, live", "Your friends' songs as they play, and what they played last.")
+                    perk("bubble.left.and.bubble.right.fill", "Chat and share songs", "Text and song cards with friends, on your phone and PC.")
+                    perk("person.3.fill", "The hidara community", "One place for everyone on hidara: help, ideas, music.")
+                    Button { entry = .create } label: {
+                        Text("Create a free account").font(Theme.font(16, .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
+                    }
+                    .glassButton(prominent: true).tint(Theme.accent)
+                    .padding(.top, 22)
+                    Button { entry = .signIn } label: {
+                        Text("I have an account").font(Theme.font(16, .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
+                    }
+                    .glassButton()
+                    .padding(.top, 10)
+                }
+                .padding(.horizontal, Theme.gutter).padding(.vertical, 18)
             }
-            .padding(.horizontal, Theme.gutter).padding(.vertical, 6).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .sheet(item: $entry) { AccountSheet(making: $0 == .create) }
+    }
+
+    private func perk(_ icon: String, _ title: String, _ body: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.accent)
+                .frame(width: 42, height: 42).background(Theme.bg1, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Theme.font(15, .semibold)).foregroundStyle(Theme.fg0)
+                Text(body).font(Theme.caption).foregroundStyle(Theme.fg2)
+            }
+        }
+        .padding(.vertical, 7)
     }
 }
 
-struct BadgeMark: View {
-    let badge: String
+// MARK: Choosing a handle
+
+/// Choosing the @handle that turns friends and chat on, or changing it later.
+struct HandleSetup: View {
+    var initial = ""
+    /// Said under the box when a handle is being changed: how long the new one stays.
+    var stays: String? = nil
+    var onDone: (() -> Void)? = nil
+    @State private var handle = ""
+    @State private var problem: String?
+    @State private var free = false
+    @State private var working = false
+
+    private var clean: String { handle.trimmed.replacingOccurrences(of: "@", with: "") }
+
     var body: some View {
-        Image(systemName: badge == "maker" ? "checkmark.seal.fill" : "star.circle.fill")
-            .font(.system(size: 13)).foregroundStyle(badge == "maker" ? Theme.accent : Color(hex: 0x4DA3FF))
-            .accessibilityLabel(badge)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Pick your handle").font(Theme.font(28, .heavy)).foregroundStyle(Theme.fg0)
+            Text("Friends find you by your @handle. Your email is never shown to anyone.")
+                .font(Theme.body).foregroundStyle(Theme.fg1).padding(.top, 8).padding(.bottom, 18)
+            HStack(spacing: 2) {
+                Text("@").foregroundStyle(Theme.fg2)
+                TextField("handle", text: $handle).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done)
+                    .onChange(of: handle) { _, typed in
+                        let kept = String(typed.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" }.prefix(20))
+                        if kept != typed { handle = kept }
+                    }
+            }
+            .font(Theme.font(20, .semibold))
+            .padding(14)
+            .background(Theme.bg1, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Text(problem ?? (free ? "@\(clean) is free" : "3 to 20 letters, numbers, dots or underscores."))
+                .font(Theme.caption).foregroundStyle(problem != nil ? Theme.danger : free ? onlineGreen : Theme.fg2)
+                .padding(.top, 8).padding(.leading, 4)
+            if let stays {
+                Text(stays).font(Theme.caption).foregroundStyle(Theme.fg2).padding(.top, 4).padding(.leading, 4)
+            }
+            Button {
+                working = true
+                Task {
+                    do {
+                        try await Social.shared.setHandle(clean)
+                        onDone?()
+                    } catch {
+                        problem = error.localizedDescription
+                    }
+                    working = false
+                }
+            } label: {
+                Text(working ? "Saving…" : onDone == nil ? "Turn on friends" : "Save").font(Theme.font(16, .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
+            }
+            .glassButton(prominent: true).tint(Theme.accent)
+            .disabled(!free || working)
+            .padding(.top, 14)
+            Text("Only friends see your listening and Wrapped. Your email is never shown. hidara can't read your private chats unless someone reports a message.")
+                .font(Theme.caption).foregroundStyle(Theme.fg2).padding(.top, 16)
+        }
+        .padding(.horizontal, Theme.gutter).padding(.vertical, 12)
+        .onAppear { if handle.isEmpty { handle = initial } }
+        .task(id: handle) {
+            free = false
+            problem = nil
+            guard clean.count >= 3, clean != initial else { return }
+            try? await Task.sleep(for: .milliseconds(400))
+            if Task.isCancelled { return }
+            do {
+                problem = try await Social.shared.handleProblem(clean)
+                free = problem == nil
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
     }
 }
 
-/// A friend: online, and what they're playing (tap the song to play it too).
-struct FriendRow: View {
+// MARK: The friends page
+
+private struct FriendsHome: View {
+    @Environment(Router.self) private var router
+    @State private var welcome = false
+
+    var body: some View {
+        let social = Social.shared
+        let friends = social.friends
+        let listening = friends.filter { entry in
+            guard let p = social.presence[entry.person.id] else { return false }
+            return p.online && p.playing && p.song != null
+        }
+        let chats = Array(social.privateChats.prefix(8))
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if !social.online {
+                    Text("Connecting…").font(Theme.label).foregroundStyle(Theme.fg2).padding(.horizontal, Theme.gutter).padding(.bottom, 8)
+                }
+                if !social.incoming.isEmpty {
+                    SocialGroup(header: "Friend requests") {
+                        ForEach(Array(social.incoming.enumerated()), id: \.element.id) { i, entry in
+                            PersonRow(person: entry.person, detail: entry.person.handle.map { "@" + $0 }, divider: i < social.incoming.count - 1,
+                                      onTap: { router.open(.person(entry.person.id)) }) {
+                                SocialButton(title: "Accept") { act { try await social.addFriend(entry.person.id) } }
+                                SocialButton(title: "Decline", filled: false) { act { try await social.removeFriend(entry.person.id) } }
+                            }
+                        }
+                    }
+                }
+                if !listening.isEmpty {
+                    SectionHeader(title: "Listening now").padding(.bottom, 10)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 12) {
+                            ForEach(listening) { entry in ListeningCard(entry: entry) }
+                        }
+                        .padding(.horizontal, Theme.gutter)
+                    }
+                    .padding(.bottom, 22)
+                }
+                JamShelf().padding(.bottom, 22)
+                CommunityCard().padding(.bottom, 22)
+                if !chats.isEmpty {
+                    SocialGroup(header: "Chats") {
+                        ForEach(Array(chats.enumerated()), id: \.element.conv) { i, last in
+                            let friend = person(in: last.conv, friends)
+                            let count = social.unread[last.conv] ?? 0
+                            PersonRow(person: friend, detail: (last.from.id == social.me ? "You: " : "") + last.preview,
+                                      online: social.presence[friend.id]?.online == true, divider: i < chats.count - 1,
+                                      onTap: { router.open(.chat(last.conv, friend.name)) }) {
+                                if count > 0 { Badge(count: count) }
+                            }
+                        }
+                    }
+                }
+                friendsSection(friends)
+                if !social.outgoing.isEmpty {
+                    SocialGroup(header: "Waiting for them") {
+                        ForEach(Array(social.outgoing.enumerated()), id: \.element.id) { i, entry in
+                            PersonRow(person: entry.person, detail: entry.person.handle.map { "@" + $0 }, divider: i < social.outgoing.count - 1,
+                                      onTap: { router.open(.person(entry.person.id)) }) {
+                                SocialButton(title: "Cancel", filled: false) { act { try await social.removeFriend(entry.person.id) } }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.top, 6).padding(.bottom, 24)
+        }
+        .refreshable { await refresh() }
+        .task {
+            MessageAlerts.ask()
+            if !social.welcomed { welcome = true }
+            await refresh()
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { router.open(.findPeople) } label: { Image(systemName: "person.badge.plus") }.accessibilityLabel("Find people")
+                Button { router.open(.socialSettings) } label: { Image(systemName: "gearshape.fill") }.accessibilityLabel("Friends and chat")
+            }
+        }
+        .sheet(isPresented: $welcome, onDismiss: { social.welcomed = true }) { WelcomeRules() }
+    }
+
+    @ViewBuilder
+    private func friendsSection(_ friends: [FriendEntry]) -> some View {
+        let social = Social.shared
+        // Whoever is online comes first; the rest keep the server's order
+        let all = friends.filter { social.presence[$0.person.id]?.online == true } + friends.filter { social.presence[$0.person.id]?.online != true }
+        if !social.friendsLoaded {
+            ProgressView().tint(Theme.fg2).frame(maxWidth: .infinity).padding(24)
+        } else if all.isEmpty {
+            MessageView(title: "No friends here yet", message: "Find people by their @handle, or meet them in the community.",
+                        action: ("Find people", { router.open(.findPeople) }))
+                .padding(.vertical, 12).padding(.bottom, 10)
+        } else {
+            SocialGroup(header: all.count == 1 ? "1 friend" : "\(all.count) friends") {
+                ForEach(Array(all.enumerated()), id: \.element.id) { i, entry in
+                    let presence = social.presence[entry.person.id]
+                    PersonRow(person: entry.person, detail: activityLine(presence, lastSong: entry.lastSong?.title, lastActive: entry.lastActive),
+                              online: presence?.online == true, divider: i < all.count - 1,
+                              onTap: { router.open(.person(entry.person.id)) }) {
+                        Button { router.open(.chat(social.dmConv(entry.person.id), entry.person.name)) } label: {
+                            Image(systemName: "ellipsis.bubble").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.fg1)
+                                .frame(width: 38, height: 38).contentShape(Circle())
+                        }
+                        .buttonStyle(PressDip())
+                        .accessibilityLabel("Message")
+                    }
+                }
+            }
+        }
+    }
+
+    /// The friend a private chat is with: from the friends list, else from what they wrote.
+    private func person(in conv: String, _ friends: [FriendEntry]) -> Person {
+        let social = Social.shared
+        let id = social.friendId(of: conv)
+        if let known = friends.first(where: { $0.person.id == id }) { return known.person }
+        if let wrote = social.messages[conv]?.last(where: { $0.from.id == id }) { return wrote.from }
+        return Person(id: id, name: "Friend")
+    }
+
+    private func refresh() async {
+        let social = Social.shared
+        do { try await social.refreshFriends() } catch { social.say(error.localizedDescription) }
+        try? await social.refreshCommunity()
+    }
+
+    private func act(_ work: @escaping () async throws -> Void) {
+        Task {
+            do { try await work() } catch { Social.shared.say(error.localizedDescription) }
+        }
+    }
+}
+
+/// A friend who's playing something right now: its cover, them, and a button to play it too.
+private struct ListeningCard: View {
     let entry: FriendEntry
     @Environment(Router.self) private var router
 
     var body: some View {
-        let social = Social.shared
-        let presence = social.presenceOf(entry.person.id)
-        let song = presence?.song ?? entry.lastSong
-        let me = social.me ?? ""
-        let conv = Social.dmConv(me, entry.person.id)
-        HStack(spacing: 12) {
-            Button { router.open(.person(entry.person.id)) } label: { Avatar(person: entry.person, size: 48, online: presence?.online) }
-                .buttonStyle(.plain)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(entry.person.name).font(Theme.rowTitle).lineLimit(1)
-                if let song {
-                    Button { Player.shared.play([song]) } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: presence?.playing == true ? "waveform" : "music.note").font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(presence?.playing == true ? Theme.accent : Theme.fg2)
-                            Text("\(song.title) · \(song.artistLine)").font(Theme.caption).foregroundStyle(Theme.fg1).lineLimit(1)
-                        }
+        if let song = Social.shared.presence[entry.person.id]?.song {
+            VStack(alignment: .leading, spacing: 0) {
+                Artwork(url: song.thumbnail, cornerRadius: 14).frame(width: 150, height: 150)
+                    .overlay(alignment: .bottomLeading) {
+                        Avatar(person: entry.person, size: 30, online: true).padding(2).background(.black.opacity(0.55), in: Circle()).padding(8)
                     }
-                    .buttonStyle(.plain)
-                } else {
-                    Text(presence?.online == true ? "Online" : lastSeen(presence?.lastActive ?? entry.lastActive))
-                        .font(Theme.caption).foregroundStyle(Theme.fg2)
-                }
+                    .overlay(alignment: .bottomTrailing) {
+                        Button { Player.shared.play([song]) } label: {
+                            Image(systemName: "play.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                                .frame(width: 34, height: 34).background(Theme.accent, in: Circle())
+                        }
+                        .buttonStyle(PressDip())
+                        .padding(8)
+                        .accessibilityLabel("Play \(song.title)")
+                    }
+                Text(entry.person.name).font(Theme.font(13, .semibold)).foregroundStyle(Theme.accent).lineLimit(1).padding(.top, 8)
+                Text(song.title).font(Theme.font(15, .semibold)).foregroundStyle(Theme.fg0).lineLimit(1)
+                Text(song.artistLine).font(Theme.caption).foregroundStyle(Theme.fg2).lineLimit(1)
             }
-            Spacer()
-            if (social.unread[conv] ?? 0) > 0 { Badge(count: social.unread[conv] ?? 0) }
-            GlassIcon(systemName: "bubble.left.fill", size: 38) { router.open(.chat(conv, entry.person.name)) }
+            .frame(width: 150, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { router.open(.person(entry.person.id)) }
         }
-        .padding(.horizontal, Theme.gutter).padding(.vertical, 6)
-    }
-
-    private func lastSeen(_ at: Int64?) -> String {
-        guard let at, at > 0 else { return "" }
-        let date = Date(timeIntervalSince1970: Double(at) / 1000)
-        return "Active " + date.formatted(.relative(presentation: .named))
     }
 }
 
-/// Choosing the @handle that turns friends and chat on.
-struct HandleSetup: View {
-    @State private var handle = ""
-    @State private var problem: String?
-    @State private var busy = false
+/// The way into the community: how many are in it, what's unread, and a button.
+private struct CommunityCard: View {
+    @Environment(Router.self) private var router
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Pick your @name").font(Theme.font(24, .heavy))
-            Text("Friends find you by it. Your email is never shown to anyone.").font(Theme.body).foregroundStyle(Theme.fg1)
-            HStack {
-                Text("@").foregroundStyle(Theme.fg2)
-                TextField("name", text: $handle).textInputAutocapitalization(.never).autocorrectionDisabled()
+        let social = Social.shared
+        let unread = social.unread.filter { $0.key.hasPrefix("ch:") }.values.reduce(0, +)
+        HStack(spacing: 14) {
+            Image(systemName: "person.3.fill").font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 52, height: 52).background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("hidara community").font(Theme.font(17, .semibold)).foregroundStyle(Theme.fg0)
+                Text(social.communityLoaded ? "\(social.memberCount.formatted()) members" : "One place for everyone on hidara: help, ideas, music.")
+                    .font(Theme.caption).foregroundStyle(Theme.fg1)
             }
-            .font(Theme.font(20, .semibold))
-            .padding(14)
-            .background(Theme.bg1, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            if let problem { Text(problem).font(Theme.caption).foregroundStyle(Theme.danger) }
-            Button {
-                busy = true
-                Task {
-                    if let p = await Social.shared.handleProblem(handle) { problem = p } else {
-                        do { try await Social.shared.setHandle(handle) } catch { problem = error.localizedDescription }
-                    }
-                    busy = false
-                }
-            } label: {
-                Text(busy ? "Checking…" : "Use this name").font(Theme.font(16, .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
-            }
-            .glassButton(prominent: true).tint(Theme.accent)
-            .disabled(handle.trimmed.count < 3 || busy)
+            Spacer(minLength: 4)
+            if unread > 0 { Badge(count: unread) }
+            SocialButton(title: social.member ? "Open" : "Join", filled: !social.member) { open() }
         }
-        .padding(Theme.gutter)
+        .padding(16)
+        .background(
+            LinearGradient(colors: [Theme.accent.opacity(0.55), Theme.bg1, Theme.bg1], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .padding(.horizontal, 16)
+        .contentShape(Rectangle())
+        .onTapGesture { open() }
+    }
+
+    /// Members land straight in the conversation; everyone else sees what the community is first.
+    private func open() {
+        let social = Social.shared
+        if social.member, let first = social.channels.first(where: { $0.id == "general" }) ?? social.channels.first(where: { !$0.readOnly }) {
+            router.open(.chat("ch:" + first.id, "#" + first.name))
+        } else {
+            router.open(.community)
+        }
     }
 }
 
-struct PersonView: View {
-    let id: String
-    @Environment(Router.self) private var router
-    @State private var profile: PublicProfile?
-    @State private var error: String?
-    @State private var reporting = false
-    @State private var confirmBlock = false
+/// The first time someone opens Friends: a hello, and the few rules that keep it friendly.
+private struct WelcomeRules: View {
+    @Environment(\.dismiss) private var dismiss
+
+    private static let rules = [
+        ("Be kind", "Talk to people the way you'd want them to talk to you. No insults, threats or hate."),
+        ("Keep it clean", "No bad words or anything sexual. Words on hidara's list are hidden, and some stop a message."),
+        ("No spam", "No floods of messages, ads or the same thing over and over. One song a minute."),
+        ("Keep yourself safe", "Don't share your number, address or passwords. hidara will never ask for them."),
+        ("Report, don't fight", "If someone is bothering you, report or block them from their profile."),
+    ]
 
     var body: some View {
         ScrollView {
-            if let p = profile {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack(spacing: 16) {
-                        Avatar(person: p.person, size: 84, online: Social.shared.presenceOf(p.person.id)?.online)
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text(p.person.name).font(Theme.font(24, .heavy))
-                                if let b = p.person.badge { BadgeMark(badge: b) }
-                            }
-                            if let h = p.person.handle { Text("@" + h).font(Theme.body).foregroundStyle(Theme.fg2) }
-                            Text("\(p.friends) friends · joined \(Date(timeIntervalSince1970: Double(p.joined) / 1000).formatted(.dateTime.month().year()))")
-                                .font(Theme.caption).foregroundStyle(Theme.fg2)
-                        }
-                    }
-                    if !p.bio.isEmpty { Text(p.bio).font(Theme.body).foregroundStyle(Theme.fg1) }
-                    actions(p)
-                    if let np = Social.shared.presenceOf(p.person.id)?.song {
-                        Text("Listening now").font(Theme.headline)
-                        SongRow(song: np, showCover: true) { Player.shared.play([np]) }.padding(.horizontal, -Theme.gutter)
-                    }
-                    if !p.recent.isEmpty {
-                        Text("Recently played").font(Theme.headline)
-                        ForEach(Array(p.recent.enumerated()), id: \.offset) { _, entry in
-                            SongRow(song: entry.0) { Player.shared.play([entry.0]) }.padding(.horizontal, -Theme.gutter)
-                        }
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Welcome to friends on hidara").font(Theme.font(26, .heavy)).foregroundStyle(Theme.fg0)
+                Text("See what your friends are playing, chat, share songs and hang out in the community. A few things keep it good for everyone:")
+                    .font(Theme.body).foregroundStyle(Theme.fg1)
+                ForEach(Self.rules, id: \.0) { rule in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(rule.0).font(Theme.font(16, .semibold)).foregroundStyle(Theme.fg0)
+                        Text(rule.1).font(Theme.caption).foregroundStyle(Theme.fg2)
                     }
                 }
-                .padding(Theme.gutter)
-            } else if let error {
-                MessageView(title: "This profile didn't load", message: error)
-            } else {
-                ProgressView().tint(Theme.fg2).frame(maxWidth: .infinity).padding(.top, 60)
-            }
-        }
-        .background(Theme.bg0)
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        .sheet(isPresented: $reporting) { ReportSheet(target: id, messageId: nil) }
-        .confirmationDialog("Block \(profile?.person.name ?? "them")?", isPresented: $confirmBlock, titleVisibility: .visible) {
-            Button("Block", role: .destructive) { Task { try? await Social.shared.block(id); await load() } }
-        } message: { Text("They can't message you or see what you play. They aren't told.") }
-    }
-
-    private func load() async {
-        do { profile = try await Social.shared.profile(id) } catch { self.error = error.localizedDescription }
-    }
-
-    @ViewBuilder
-    private func actions(_ p: PublicProfile) -> some View {
-        if p.relation != "me" {
-            GlassGroup(spacing: 10) {
-                HStack(spacing: 10) {
-                    switch p.relation {
-                    case "friends":
-                        Button {
-                            if let me = Social.shared.me { router.open(.chat(Social.dmConv(me, p.person.id), p.person.name)) }
-                        } label: { Label("Message", systemImage: "bubble.left.fill").frame(maxWidth: .infinity) }
-                        .glassButton(prominent: true).tint(Theme.accent)
-                    case "incoming":
-                        Button { Task { try? await Social.shared.addFriend(p.person.id); await load() } } label: {
-                            Label("Accept", systemImage: "person.badge.plus").frame(maxWidth: .infinity)
-                        }
-                        .glassButton(prominent: true).tint(Theme.accent)
-                    case "outgoing":
-                        Button { Task { try? await Social.shared.removeFriend(p.person.id); await load() } } label: {
-                            Label("Cancel request", systemImage: "xmark").frame(maxWidth: .infinity)
-                        }
-                        .glassButton()
-                    default:
-                        Button { Task { try? await Social.shared.addFriend(p.person.id); await load() } } label: {
-                            Label("Add friend", systemImage: "person.badge.plus").frame(maxWidth: .infinity)
-                        }
-                        .glassButton(prominent: true).tint(Theme.accent)
-                    }
-                    Menu {
-                        if p.relation == "friends" {
-                            Button("Remove friend", role: .destructive) { Task { try? await Social.shared.removeFriend(p.person.id); await load() } }
-                        }
-                        if Social.shared.blocked.contains(where: { $0.id == p.person.id }) {
-                            Button("Unblock") { Task { try? await Social.shared.unblock(p.person.id); await load() } }
-                        } else {
-                            Button("Block", role: .destructive) { confirmBlock = true }
-                        }
-                        Button("Report") { reporting = true }
-                    } label: { Image(systemName: "ellipsis").frame(width: 44, height: 34) }
-                    .glassButton()
+                Text("Spamming or using bad words again and again takes you out of the community on its own.")
+                    .font(Theme.caption).foregroundStyle(Theme.fg2)
+                Button { dismiss() } label: {
+                    Text("Got it").font(Theme.font(16, .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
+                .glassButton(prominent: true).tint(Theme.accent)
+                .padding(.top, 6)
             }
-            .font(Theme.font(15, .semibold))
+            .padding(Theme.gutter).padding(.top, 14)
         }
+        .presentationDetents([.large])
+        .presentationBackground(Theme.bg1)
+        .preferredColorScheme(.dark)
     }
 }
 
-struct ReportSheet: View {
-    let target: String
-    let messageId: String?
-    @Environment(\.dismiss) private var dismiss
-    @State private var reason = "harassment"
-    @State private var note = ""
-    @State private var sent = false
-    @State private var error: String?
+// MARK: Finding people
 
-    static let reasons = [("harassment", "Harassment or bullying"), ("hate", "Hate"), ("spam", "Spam or scams"),
-                          ("sexual", "Sexual content"), ("violence", "Violence or threats"), ("other", "Something else")]
+/// Finding someone by their @handle.
+struct FindPeopleView: View {
+    @Environment(Router.self) private var router
+    @State private var query = ""
+    @State private var results: [Person]?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if sent {
-                    Text("Thanks. hidara reviews every report; you won't hear back about it here.").foregroundStyle(Theme.fg1)
-                } else {
-                    Picker("What's wrong", selection: $reason) {
-                        ForEach(Self.reasons, id: \.0) { Text($0.1).tag($0.0) }
-                    }
-                    .pickerStyle(.inline)
-                    Section("Anything to add (optional)") { TextField("", text: $note, axis: .vertical).lineLimit(3...6) }
-                    if let error { Text(error).foregroundStyle(Theme.danger) }
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Theme.bg1)
-            .navigationTitle("Report")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(sent ? "Done" : "Cancel") { dismiss() } }
-                if !sent {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Send") {
-                            Task {
-                                do { try await Social.shared.report(target, reason: reason, note: note, messageId: messageId); sent = true }
-                                catch { self.error = error.localizedDescription }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let results {
+                    if results.isEmpty {
+                        Text("Nobody with that handle.").font(Theme.body).foregroundStyle(Theme.fg2).padding(.horizontal, Theme.gutter)
+                    } else {
+                        SocialGroup {
+                            ForEach(Array(results.enumerated()), id: \.element.id) { i, person in
+                                PersonRow(person: person, detail: person.handle.map { "@" + $0 }, divider: i < results.count - 1,
+                                          onTap: { router.open(.person(person.id)) })
                             }
                         }
                     }
+                } else {
+                    Text("Type someone's @handle to find them. Friends see each other's listening and can chat.")
+                        .font(Theme.body).foregroundStyle(Theme.fg2).padding(.horizontal, Theme.gutter)
                 }
             }
-            .tint(Theme.accent)
+            .padding(.top, 10)
         }
-        .preferredColorScheme(.dark)
+        .background(Theme.bg0)
+        .navigationTitle("Find people")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search by @handle")
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .task(id: query) {
+            let q = query.trimmed.replacingOccurrences(of: "@", with: "")
+            guard q.count >= 2 else { results = nil; return }
+            try? await Task.sleep(for: .milliseconds(300))
+            if Task.isCancelled { return }
+            results = await Social.shared.search(q)
+        }
     }
 }

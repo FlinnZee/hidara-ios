@@ -3,6 +3,38 @@ import Observation
 import Security
 import UIKit
 
+/// When the name, the handle and the picture may each change again (0: now).
+struct ProfileWait: Codable, Equatable {
+    var days = 7
+    var name: Int64 = 0
+    var handle: Int64 = 0
+    var avatar: Int64 = 0
+
+    enum Part { case name, handle, avatar }
+
+    /// "You can change your name again in 3 days.", or nil when it can change now.
+    func notice(_ part: Part) -> String? {
+        let until = part == .name ? name : part == .handle ? handle : avatar
+        let left = until - nowMs()
+        guard left > 0 else { return nil }
+        let what = part == .name ? "name" : part == .handle ? "handle" : "picture"
+        return "You can change your \(what) again in \(Self.span(left))."
+    }
+
+    /// "It stays for 7 days once you change it."
+    var stays: String { "It stays for \(days == 1 ? "1 day" : "\(days) days") once you change it." }
+    var footer: String { "Your name, handle and picture each stay for \(days == 1 ? "1 day" : "\(days) days") once changed." }
+
+    private static func span(_ ms: Int64) -> String {
+        if ms < 86_400_000 {
+            let hours = max(1, Int((ms + 3_599_999) / 3_600_000))
+            return hours == 1 ? "1 hour" : "\(hours) hours"
+        }
+        let days = max(1, Int((ms + 86_399_999) / 86_400_000))
+        return days == 1 ? "1 day" : "\(days) days"
+    }
+}
+
 /// The person's hidara account, as the account server knows it.
 struct Profile: Codable, Equatable {
     var id: String
@@ -11,6 +43,15 @@ struct Profile: Codable, Equatable {
     var bio: String
     var handle: String?
     var avatarVersion: Int
+    /// When the account was made: "member since". 0 when not known yet.
+    var createdAt: Int64 = 0
+    /// Who sees what's playing and the Wrapped: "friends" or "me".
+    var activityVis = "friends"
+    var wrappedVis = "friends"
+    var badge: String?
+    /// Friends, chat and the community were taken away by hidara.
+    var suspended = false
+    var wait: ProfileWait?
 
     var avatarURL: String? { avatarVersion > 0 ? "\(CloudAPI.base)/v1/avatar/\(id)?v=\(avatarVersion)" : nil }
 
@@ -21,6 +62,33 @@ struct Profile: Codable, Equatable {
         bio = user.at("bio").str ?? ""
         handle = user.at("handle").str
         avatarVersion = user.at("avatarVersion").int ?? 0
+        createdAt = user.at("createdAt").int64 ?? 0
+        activityVis = user.at("activityVis").str ?? "friends"
+        wrappedVis = user.at("wrappedVis").str ?? "friends"
+        badge = user.at("badge").str
+        suspended = user.at("social", "suspended").bool ?? false
+        let w = user.at("profileWait")
+        if w.exists {
+            wait = ProfileWait(days: w.at("days").int ?? 7, name: w.at("name").int64 ?? 0, handle: w.at("handle").int64 ?? 0,
+                               avatar: w.at("avatar").int64 ?? 0)
+        }
+    }
+
+    /// A profile saved by an older version reads too: what it didn't know takes its usual value.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        email = try c.decode(String.self, forKey: .email)
+        name = try c.decode(String.self, forKey: .name)
+        bio = try c.decodeIfPresent(String.self, forKey: .bio) ?? ""
+        handle = try c.decodeIfPresent(String.self, forKey: .handle)
+        avatarVersion = try c.decodeIfPresent(Int.self, forKey: .avatarVersion) ?? 0
+        createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
+        activityVis = try c.decodeIfPresent(String.self, forKey: .activityVis) ?? "friends"
+        wrappedVis = try c.decodeIfPresent(String.self, forKey: .wrappedVis) ?? "friends"
+        badge = try c.decodeIfPresent(String.self, forKey: .badge)
+        suspended = try c.decodeIfPresent(Bool.self, forKey: .suspended) ?? false
+        wait = try c.decodeIfPresent(ProfileWait.self, forKey: .wait)
     }
 }
 
@@ -34,7 +102,8 @@ struct CloudError: LocalizedError {
 /// Talking to the account server (endpoints from sonara-android/cloudflare/account/worker.js).
 enum CloudAPI {
     static let base = "https://hidara-account.drv0id.workers.dev"
-    static let chatVersion = 3
+    /// The chat features this app knows (2: voice messages, reactions, mentions; 4: Jams); the server gives older apps what they can show.
+    static let chatVersion = 4
 
     private static let session: URLSession = {
         let c = URLSessionConfiguration.default
@@ -99,7 +168,7 @@ final class Cloud {
     private(set) var syncing = false
     private(set) var lastError: String?
     private(set) var lastSyncAt: Date?
-    var signedIn: Bool { profile != nil && token != nil }
+    var signedIn: Bool { profile != nil && (token != nil || Samples.on) }
 
     var token: String? { Keychain.get("token") }
     @ObservationIgnored private let defaults = UserDefaults.standard
@@ -142,6 +211,9 @@ final class Cloud {
         Social.shared.connect()
     }
 
+    /// A made-up account for screenshots: shown, never saved.
+    func showSample(_ p: Profile) { profile = p }
+
     private func store(_ p: Profile?) {
         profile = p
         if let p, let data = try? JSONEncoder().encode(p) { defaults.set(data, forKey: "cloud.profile") } else { defaults.removeObject(forKey: "cloud.profile") }
@@ -156,11 +228,14 @@ final class Cloud {
         } catch {}
     }
 
-    func update(name: String? = nil, bio: String? = nil) async throws {
+    func update(name: String? = nil, bio: String? = nil, handle: String? = nil, activityVis: String? = nil, wrappedVis: String? = nil) async throws {
         guard let token else { return }
         var body: JSONObject = [:]
         if let name { body["name"] = name }
         if let bio { body["bio"] = bio }
+        if let handle { body["handle"] = handle }
+        if let activityVis { body["activityVis"] = activityVis }
+        if let wrappedVis { body["wrappedVis"] = wrappedVis }
         store(Profile(try await CloudAPI.call("PATCH", "/v1/me", token: token, body: body).at("user")))
     }
 

@@ -18,6 +18,10 @@ enum Route: Hashable {
     case community
     case members
     case chat(String, String)
+    case findPeople
+    case socialSettings
+    case jam
+    case jams
     case settings
 }
 

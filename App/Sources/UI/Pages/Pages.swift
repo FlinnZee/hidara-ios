@@ -178,6 +178,10 @@ struct RouteView: View {
         case .community: CommunityView()
         case .members: MembersView()
         case .chat(let conv, let title): ChatView(conv: conv, title: title)
+        case .findPeople: FindPeopleView()
+        case .socialSettings: SocialSettingsView()
+        case .jam: JamView()
+        case .jams: JamView(listOnly: true)
         }
     }
 }

@@ -77,6 +77,8 @@ struct AccountSheet: View {
     @State private var error: String?
     @State private var recoveryCode: String?
 
+    init(making: Bool = false) { _making = State(initialValue: making) }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -290,13 +292,15 @@ private struct YouTubeSection: View {
 
 private struct FriendsSection: View {
     var body: some View {
-        @Bindable var settings = AppSettings.shared
-        if Cloud.shared.signedIn {
+        if let profile = Cloud.shared.profile, Cloud.shared.signedIn {
             Section {
-                Toggle("Show friends what I'm playing", isOn: $settings.sharePresence)
-                VisibilityPicker()
-            } header: { Text("Friends and chat") } footer: {
-                Text("Chat never interrupts your music: no sounds, and nothing plays on its own.")
+                NavigationLink {
+                    SocialSettingsView()
+                } label: {
+                    LabeledContent("Friends and chat", value: profile.handle.map { "@" + $0 } ?? "Off")
+                }
+            } footer: {
+                Text("Your handle, who sees your listening, notifications and chat backups.")
             }
         }
     }
@@ -311,6 +315,9 @@ private struct ProfileEditor: View {
     @State private var message: String?
 
     var body: some View {
+        let wait = Cloud.shared.profile?.wait
+        let nameWait = wait?.notice(.name)
+        let photoWait = wait?.notice(.avatar)
         Form {
             Section {
                 HStack {
@@ -322,15 +329,24 @@ private struct ProfileEditor: View {
                                 Image(systemName: "camera.fill").font(.system(size: 13)).padding(7).background(Theme.accent, in: Circle()).foregroundStyle(.black)
                             }
                     }
+                    .disabled(photoWait != nil)
                     Spacer()
                 }
                 .listRowBackground(Color.clear)
+            } footer: {
+                if let photoWait { Text(photoWait).frame(maxWidth: .infinity) }
             }
-            Section("Name") { TextField("Name", text: $name) }
+            Section {
+                TextField("Name", text: $name).disabled(nameWait != nil).foregroundStyle(nameWait != nil ? Theme.fg2 : Theme.fg0)
+            } header: { Text("Name") } footer: {
+                if let nameWait { Text(nameWait) }
+            }
             Section {
                 TextField("A line or two about you and your music", text: $bio, axis: .vertical).lineLimit(3...8)
             } header: { Text("Bio") } footer: { Text("\(bio.count) of 300") }
             if let message { Text(message).foregroundStyle(Theme.fg1) }
+            // The name, the handle and the picture each stay a while once changed
+            if let wait { Section {} footer: { Text(wait.footer) } }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.bg0)
@@ -362,27 +378,6 @@ private struct ProfileEditor: View {
                 do { try await Cloud.shared.setAvatar(jpeg); message = "Picture updated." } catch { message = error.localizedDescription }
             }
         }
-    }
-}
-
-/// Who sees what's playing and the Wrapped: friends, or nobody.
-private struct VisibilityPicker: View {
-    @State private var activity = "friends"
-    @State private var wrapped = "friends"
-
-    var body: some View {
-        Group {
-            Picker("Listening activity", selection: $activity) { Text("Friends").tag("friends"); Text("Only me").tag("me") }
-            Picker("Wrapped on my profile", selection: $wrapped) { Text("Friends").tag("friends"); Text("Only me").tag("me") }
-        }
-        .task {
-            if let p = try? await CloudAPI.call("GET", "/v1/me", token: Cloud.shared.token).at("user") {
-                activity = p.at("activityVis").str ?? "friends"
-                wrapped = p.at("wrappedVis").str ?? "friends"
-            }
-        }
-        .onChange(of: activity) { _, v in Task { _ = try? await CloudAPI.call("PATCH", "/v1/me", token: Cloud.shared.token, body: ["activityVis": v]) } }
-        .onChange(of: wrapped) { _, v in Task { _ = try? await CloudAPI.call("PATCH", "/v1/me", token: Cloud.shared.token, body: ["wrappedVis": v]) } }
     }
 }
 

@@ -10,6 +10,13 @@ struct SoundView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
+                    if settings.resting {
+                        Label("Sound effects rest while you're in a Jam, so everyone hears the song the same way. Yours come back when you leave.",
+                              systemImage: "headphones")
+                            .font(Theme.caption).foregroundStyle(Theme.fg1)
+                            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.bg2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
                     Toggle(isOn: $settings.fxOn) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Sound effects").font(Theme.font(17, .semibold))

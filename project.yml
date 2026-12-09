@@ -50,5 +50,6 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         UIAppFonts: [figtree.ttf, unbounded.ttf]
         ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: hidara uses the microphone when you record a voice message for a friend or the community.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

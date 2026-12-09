@@ -14,7 +14,9 @@ for s in $SCREENS; do
   xcrun simctl launch "$UDID" "$BUNDLE" -screen "$s" || true
   # Network-backed screens need time to load (search, playback, lyrics).
   case "$s" in
-    home|settings|library) sleep 10 ;;
+    home|settings|library|teaser|friends|chat|channel|announce|community|person|jams) sleep 10 ;;
+    milestone) sleep 7 ;;
+    jam|jamhost) sleep 24 ;;
     lyrics) sleep 34 ;;
     nowplaying|queue|sound|eightd|downloads) sleep 26 ;;
     mixes) sleep 60 ;;

@@ -11,17 +11,19 @@ final class AppSettings {
     var fx: FxSettings {
         didSet {
             save(fx, "fx")
-            let value = fxOn ? fx : FxSettings.flat
-            FxShared.settings.withLock { $0 = value }
+            pushFx()
         }
     }
     /// Sound effects on at all (the chip in Now Playing switches this, the settings stay).
     var fxOn: Bool {
         didSet {
             d.set(fxOn, forKey: "fxOn")
-            let value = fxOn ? fx : FxSettings.flat
-            FxShared.settings.withLock { $0 = value }
+            pushFx()
         }
+    }
+    /// In a Jam everyone hears the song the same way: effects, speed and crossfade rest until it's left.
+    var resting = false {
+        didSet { pushFx() }
     }
     /// Download liked songs on their own (Wi-Fi only).
     var downloadLiked: Bool { didSet { d.set(downloadLiked, forKey: "downloadLiked") } }
@@ -68,7 +70,13 @@ final class AppSettings {
         if let data = try? JSONEncoder().encode(value) { d.set(data, forKey: key) }
     }
 
+    /// The effects as they sound right now.
+    private func pushFx() {
+        let value = fxOn && !resting ? fx : FxSettings.flat
+        FxShared.settings.withLock { $0 = value }
+    }
+
     /// The rate AVPlayer should run at, and whether pitch follows it (a record) or stays (tempo).
-    var playbackRate: Float { fxOn ? fx.rate * fx.speed : 1 }
-    var pitchFollows: Bool { fxOn && fx.rate != 1 }
+    var playbackRate: Float { fxOn && !resting ? fx.rate * fx.speed : 1 }
+    var pitchFollows: Bool { fxOn && !resting && fx.rate != 1 }
 }

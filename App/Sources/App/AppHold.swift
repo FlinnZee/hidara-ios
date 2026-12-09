@@ -94,13 +94,22 @@ enum MessageAlerts {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge]) { _, _ in }
     }
 
-    static func show(title: String, body: String, thread: String) {
+    /// One notification a message: `id` is the message's, so the same one never shows twice.
+    static func show(id: String, title: String, body: String, thread: String) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.threadIdentifier = thread
         content.sound = nil
-        content.interruptionLevel = .passive
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: thread + "|" + id, content: content, trigger: nil))
+    }
+
+    /// The chat was read (here or on another device): its notifications go.
+    static func clear(_ thread: String) {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { shown in
+            let ids = shown.filter { $0.request.content.threadIdentifier == thread }.map(\.request.identifier)
+            if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+        }
     }
 }
