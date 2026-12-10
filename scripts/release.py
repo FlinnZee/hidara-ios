@@ -29,6 +29,8 @@ SERVER = "https://hidara-updates.drv0id.workers.dev"
 PAGE = "https://hidara.pages.dev/ios"
 REPO = "FlinnZee/hidara-ios"
 WRANGLER = "wrangler@4.166.0"
+# Cloudflare turns away Python's own user agent
+AGENT = {"User-Agent": "hidara-release"}
 
 
 def fail(message):
@@ -130,7 +132,7 @@ put(feed_file, "ios.json", "application/json")
 
 # ------------------------------------------------------------ check
 ok = True
-with urllib.request.urlopen(urllib.request.Request(f"{SERVER}/ios.json", headers={"Cache-Control": "no-cache"})) as r:
+with urllib.request.urlopen(urllib.request.Request(f"{SERVER}/ios.json", headers={"Cache-Control": "no-cache", **AGENT})) as r:
     shown = json.load(r).get("version")
 print(f"{'PASS' if shown == version else 'FAIL'}  ios.json says {shown}")
 ok &= shown == version
@@ -142,14 +144,14 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 try:
-    urllib.request.build_opener(NoRedirect).open(f"{SERVER}/ios")
+    urllib.request.build_opener(NoRedirect).open(urllib.request.Request(f"{SERVER}/ios", headers=AGENT))
     where = None
 except urllib.error.HTTPError as e:
     where = e.headers.get("location")
 print(f"{'PASS' if where == f'{SERVER}/{name}' else 'FAIL'}  /ios leads to {where}")
 ok &= where == f"{SERVER}/{name}"
 
-with urllib.request.urlopen(urllib.request.Request(f"{SERVER}/{name}", method="HEAD")) as r:
+with urllib.request.urlopen(urllib.request.Request(f"{SERVER}/{name}", method="HEAD", headers=AGENT)) as r:
     size = int(r.headers.get("content-length", 0))
 print(f"{'PASS' if size == len(data) else 'FAIL'}  the server's IPA is {size} bytes (built: {len(data)})")
 ok &= size == len(data)
