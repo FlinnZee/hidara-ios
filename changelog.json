@@ -1,0 +1,38 @@
+[
+  {
+    "version": "0.2.0",
+    "date": "2026-12-10",
+    "items": [
+      {
+        "kind": "new",
+        "title": "hidara on the website",
+        "text": "Every new iPhone version now lands on hidara.pages.dev/ios first, and hidara tells you on Home when one is out."
+      },
+      {
+        "kind": "new",
+        "title": "Jams",
+        "text": "Listen with friends in one room: one queue, everyone hears the same second, songs cross over, and the host can share the controls. Suggested songs keep the queue going."
+      },
+      {
+        "kind": "new",
+        "title": "Friends and chat",
+        "text": "See what your friends are playing, message them, talk in the community channels and send a song with a tap."
+      },
+      {
+        "kind": "new",
+        "title": "Make it sound your way",
+        "text": "Equalizer, bass, reverb, 8D, speed and slowed + reverb, live while the song plays. Crossfade between songs and a sleep timer."
+      },
+      {
+        "kind": "new",
+        "title": "Offline and your own files",
+        "text": "Download songs to play without a connection, and play the music you keep in the Files app."
+      },
+      {
+        "kind": "new",
+        "title": "Lyrics, mixes and Wrapped",
+        "text": "Synced lyrics with translation and romanisation, daily mixes made from your taste, and your Wrapped whenever you want it."
+      }
+    ]
+  }
+]
