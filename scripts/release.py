@@ -39,7 +39,7 @@ def fail(message):
 def sh(*args, cwd=ROOT):
     print("> " + " ".join(args))
     return subprocess.run(" ".join(args), cwd=cwd, shell=True, check=True,
-                          capture_output=True, text=True).stdout.strip()
+                          capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
 
 
 args = sys.argv[1:]
