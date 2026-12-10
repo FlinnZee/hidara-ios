@@ -44,7 +44,8 @@ struct HoldView: View {
     }
 }
 
-/// A newer hidara for iPhone, when one is released on GitHub.
+/// A newer hidara for iPhone, when one is out on the website (hidara.pages.dev/ios). The
+/// update server's ios.json names it; the IPA is installed by hand, so the banner opens the page.
 @MainActor
 @Observable
 final class Updates {
@@ -65,11 +66,10 @@ final class Updates {
 
     func check() async {
         checkedAt = Date()
-        guard let json = await HTTP.json(URL(string: "https://api.github.com/repos/FlinnZee/hidara-ios/releases/latest")!,
-                                         headers: ["Accept": "application/vnd.github+json", "User-Agent": "hidara-ios"]),
-              let tag = json.at("tag_name").str else { return }
-        latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-        page = json.at("html_url").str.flatMap(URL.init(string:))
+        guard let json = await HTTP.json(URL(string: "https://hidara-updates.drv0id.workers.dev/ios.json")!),
+              let version = json.at("version").str else { return }
+        latest = version
+        page = URL(string: json.at("page").str ?? "https://hidara.pages.dev/ios")
     }
 }
 
@@ -83,7 +83,7 @@ struct UpdateBanner: View {
                     Image(systemName: "arrow.down.app.fill").font(.system(size: 22)).foregroundStyle(Theme.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("hidara \(latest) is out").font(Theme.font(16, .semibold)).foregroundStyle(Theme.fg0)
-                        Text("Refresh it in SideStore or AltStore, or install the new IPA.").font(Theme.caption).foregroundStyle(Theme.fg2)
+                        Text("Get the new IPA from the website and install it over this one.").font(Theme.caption).foregroundStyle(Theme.fg2)
                     }
                     Spacer()
                 }
