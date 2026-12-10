@@ -207,8 +207,9 @@ private struct FriendsHome: View {
                     }
                     .padding(.bottom, 22)
                 }
-                JamShelf()
+                // The community first, then the Jams below it
                 CommunityCard().padding(.bottom, 22)
+                JamShelf()
                 if !chats.isEmpty {
                     SocialGroup(header: "Chats") {
                         ForEach(Array(chats.enumerated()), id: \.element.conv) { i, last in

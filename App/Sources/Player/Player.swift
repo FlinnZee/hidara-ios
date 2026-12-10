@@ -41,6 +41,8 @@ final class Player {
     /// The song fading out while the next fades in (crossfade).
     @ObservationIgnored private var outgoing: AVPlayer?
     @ObservationIgnored private var fadeInNext = false
+    /// How long the crossfade under way lasts, when a Jam set it rather than the setting.
+    @ObservationIgnored private var fadeSeconds: Double?
     @ObservationIgnored private var lastHandoff = Date.distantPast
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
@@ -75,6 +77,15 @@ final class Player {
                 self.updateNowPlaying()
             }
         }
+        // Headphones or a car let go: the sound stops here. In a Jam that's this phone alone, not the room
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            MainActor.assumeIsolated {
+                guard let self, let raw, AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable, self.isPlaying else { return }
+                JamDriver.shared.stoppedHere()
+                self.pauseHere()
+            }
+        }
     }
 
     private func configure(_ p: AVPlayer) {
@@ -107,10 +118,18 @@ final class Player {
     // MARK: Queue
 
     /// Plays `songs` from `start`. A single song is followed by its radio.
-    func play(_ songs: [Song], from start: Int = 0, radio: Bool? = nil) {
+    /// Plays `songs` from `start`. `start` left out: the whole list from its top, as a Play or Shuffle button
+    /// plays it, not one song tapped in it.
+    func play(_ songs: [Song], from start: Int? = nil, radio: Bool? = nil) {
+        let whole = start == nil
+        let start = start ?? 0
         guard songs.indices.contains(start) else { return }
-        // In a Jam the room's host says what plays: a song picked here joins the room's queue
-        if JamDriver.shared.active { JamDriver.shared.add([songs[start]]); return }
+        // In a Jam a song picked here joins the room's queue; a whole playlist played or shuffled is the host's
+        // to bring in (anyone else adds its first song)
+        if JamDriver.shared.active {
+            JamDriver.shared.add(whole && songs.count > 1 ? songs : [songs[start]])
+            return
+        }
         songs.forEach(library.remember)
         finishListen()
         queue = songs
@@ -199,6 +218,12 @@ final class Player {
 
     func pause() {
         if JamDriver.shared.active { JamDriver.shared.pause() } else { pauseHere() }
+    }
+
+    /// A pause from outside hidara (the lock screen, a headset, a car). In a Jam it quiets this phone
+    /// alone, the host's too; the room plays on by its clock.
+    func systemPause() {
+        if JamDriver.shared.active { JamDriver.shared.stop() } else { pauseHere() }
     }
 
     func seek(to seconds: Double) {
@@ -363,7 +388,7 @@ final class Player {
         isPlaying = autoplay
         updateNowPlaying()
         preloadNext()
-        if fadeInNext { fadeInNext = false; runCrossfade() }
+        if fadeInNext { fadeInNext = false; runCrossfade(over: fadeSeconds ?? AppSettings.shared.crossfade); fadeSeconds = nil }
         saveQueue()
         Scrobbler.shared.nowPlaying(song)
         Social.shared.nowPlaying(song, playing: autoplay)
@@ -558,6 +583,14 @@ final class Player {
     var sounding: Bool { player.timeControlStatus == .playing }
     var hasItem: Bool { player.currentItem != nil }
 
+    /// The rest of what's queued here, in the order it would play: what a new Jam carries along. Songs the
+    /// radio added on its own stay behind.
+    var upcomingPicks: [Song] {
+        let picked = Set(original.map(\.id))
+        let rest = shuffled ? queue.enumerated().filter { $0.offset != index }.map(\.element) : upNext
+        return radioSeed == nil ? rest : rest.filter { picked.contains($0.id) }
+    }
+
     /// The room takes the player: what was on is put aside, and the radio, shuffle and repeat rest.
     func enterJam() -> Before? {
         finishListen()
@@ -646,8 +679,29 @@ final class Player {
         load(autoplay: true)
     }
 
-    private func runCrossfade() {
-        let seconds = max(AppSettings.shared.crossfade, 1)
+    /// A Jam moved on by its clock: the song here crosses into the room's song at `i`, starting `seconds` in,
+    /// the old one fading out over `fade` seconds. The sound never stops, so the phone stays with the room.
+    /// False when it can't now (something already fading, or nothing playing).
+    func crossInto(_ i: Int, from seconds: Double, over fade: Double) -> Bool {
+        guard queue.indices.contains(i), outgoing == nil, isPlaying, fade > 0.2 else { return false }
+        finishListen(completed: true)
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver); self.endObserver = nil }
+        statusObservation = nil
+        outgoing = player
+        let next = AVPlayer()
+        next.volume = 0
+        configure(next)
+        player = next
+        index = i
+        retried.removeAll()
+        fadeInNext = true
+        fadeSeconds = fade
+        load(autoplay: true, from: max(seconds, 0))
+        return true
+    }
+
+    private func runCrossfade(over length: Double) {
+        let seconds = max(length, 0.3)
         let fading = outgoing
         let incoming = player
         Task {
@@ -670,8 +724,14 @@ final class Player {
     private func configureRemote() {
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { [weak self] _ in Task { @MainActor in self?.resume() }; return .success }
-        center.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.pause() }; return .success }
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.toggle() }; return .success }
+        center.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.systemPause() }; return .success }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.isPlaying { self.systemPause() } else { self.resume() }
+            }
+            return .success
+        }
         center.nextTrackCommand.addTarget { [weak self] _ in Task { @MainActor in self?.next() }; return .success }
         center.previousTrackCommand.addTarget { [weak self] _ in Task { @MainActor in self?.previous() }; return .success }
         center.changePlaybackPositionCommand.addTarget { [weak self] event in

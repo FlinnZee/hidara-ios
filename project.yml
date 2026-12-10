@@ -22,6 +22,8 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources
+    scheme:
+      testTargets: [hidaraTests]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nimaa.hidara
@@ -53,3 +55,14 @@ targets:
         NSMicrophoneUsageDescription: hidara uses the microphone when you record a voice message for a friend or the community.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+  hidaraTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: App/Tests
+    dependencies:
+      - target: hidara
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nimaa.hidara.tests
+        GENERATE_INFOPLIST_FILE: YES

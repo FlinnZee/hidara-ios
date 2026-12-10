@@ -93,6 +93,13 @@ jobs:
           xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/hidara.app
           bash scripts/screens.sh "$UDID" "$SCREENS"
 
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          xcodebuild -project hidara.xcodeproj -scheme hidara -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO test | tee test.log | xcbeautify --quiet || (python3 scripts/errors.py test.log | head -80; grep -E "error|failed" test.log | head -40; exit 1)
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

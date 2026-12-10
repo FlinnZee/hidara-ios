@@ -62,6 +62,13 @@ enum Samples {
                 ["qid": "q1", "song": lights, "by": host ? me : maya] as JSONObject,
                 ["qid": "q2", "song": lucky, "by": leo] as JSONObject,
                 ["qid": "q3", "song": levitating, "by": host ? maya : me] as JSONObject,
+                ["qid": "q4", "song": song("fHI8X4OXluQ", "Save Your Tears", "The Weeknd", 215_000), "by": host ? me : maya, "auto": true] as JSONObject,
+            ],
+            "perms": ["add": true, "control": !host, "remove": false] as JSONObject,
+            "lines": [
+                ["kind": "joined", "from": leo, "body": "", "at": NSNumber(value: now - 15 * minute)] as JSONObject,
+                ["kind": "list", "from": host ? me : maya, "body": "24", "at": NSNumber(value: now - 14 * minute)] as JSONObject,
+                ["kind": "added", "from": leo, "body": "Get Lucky", "at": NSNumber(value: now - 10 * minute)] as JSONObject,
             ],
             "index": 0, "qid": "q1", "playing": true, "pos": 42_000, "at": NSNumber(value: now), "startedAt": NSNumber(value: now - 20 * minute),
         ]

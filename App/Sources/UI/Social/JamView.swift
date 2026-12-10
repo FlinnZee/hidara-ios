@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// A Jam's room: what's on, who's in, what's next and a chat that isn't kept, on glass over the
+/// A Jam's room: what's on, who's in, what's next and a chat that lasts as long as the Jam, on glass over the
 /// blurred cover like the player. With no Jam (one just ended, say) it's the list of Jams to
 /// walk into instead.
 struct JamView: View {
@@ -41,11 +41,13 @@ private struct JamRoom: View {
                     Stage(jam: jam)
                     codeRow
                     People(jam: jam, me: me, onOpen: { router.open(.person($0.id)) }, onKick: { kicking = $0 })
+                    if jam.mine { Perms(jam: jam) }
                     queue(upNext, me: me)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Room chat").font(Theme.label).foregroundStyle(JamInk.two)
                         if lines.isEmpty {
-                            Text("Say hello. Nothing said here is kept.").font(Theme.caption).foregroundStyle(JamInk.three)
+                            Text("Say hello. What's said here stays until the Jam ends, so anyone who walks in later can read it.")
+                                .font(Theme.caption).foregroundStyle(JamInk.three)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -153,9 +155,13 @@ private struct JamRoom: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
             }
             ForEach(upNext) { item in
-                QueueRow(item: item, canPick: jam.mine, canRemove: jam.mine || item.byId == me,
+                QueueRow(item: item, canPick: jam.steers, canRemove: jam.mine || jam.perms.remove || (item.byId == me && !item.auto),
                          onPick: { Social.shared.jams.control("jump", qid: item.qid) },
                          onRemove: { Social.shared.jams.remove(item.qid) })
+            }
+            if upNext.contains(where: \.auto) {
+                Text("Suggested songs follow what people pick, and more come when the queue runs low.")
+                    .font(Theme.caption).foregroundStyle(JamInk.three).padding(.horizontal, 14).padding(.vertical, 6)
             }
         }
         .padding(.vertical, 8)
@@ -199,7 +205,7 @@ private struct Stage: View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
             let position = min(max(JamClock.roomPosition(jam, nowMs()), 0), max(duration, 0))
             VStack(spacing: 4) {
-                JamSeekBar(position: position, duration: duration, enabled: jam.mine) { player.seek(to: Double($0) / 1000) }
+                JamSeekBar(position: position, duration: duration, enabled: jam.steers) { player.seek(to: Double($0) / 1000) }
                 HStack {
                     Text(formatTime(Double(position) / 1000))
                     Spacer()
@@ -209,7 +215,7 @@ private struct Stage: View {
             }
         }
         .padding(.top, 14)
-        if jam.mine {
+        if jam.steers {
             hostControls
         } else {
             guestControls
@@ -232,7 +238,7 @@ private struct Stage: View {
                 .accessibilityLabel(going ? "Pause" : "Play")
                 GlassIcon(systemName: "forward.fill", size: 48) { player.next() }.accessibilityLabel("Next")
             }
-            Text("You steer").font(Theme.label).foregroundStyle(JamInk.three)
+            Text(jam.mine ? "You steer" : "You can steer too").font(Theme.label).foregroundStyle(JamInk.three)
             if jam.done {
                 Text("That was the last song. Add another to carry on.").font(Theme.caption).foregroundStyle(JamInk.two).multilineTextAlignment(.center)
             }
@@ -360,6 +366,40 @@ private struct People: View {
     }
 }
 
+/// The host decides what everyone else may do. Only adding songs can be shared in a Jam open to the community.
+private struct Perms: View {
+    let jam: JamState
+
+    var body: some View {
+        let jams = Social.shared.jams
+        VStack(alignment: .leading, spacing: 0) {
+            Text("What others can do").font(Theme.label).foregroundStyle(JamInk.two).padding(.horizontal, 14).padding(.bottom, 4)
+            row("Add songs", "One song at a time, with a few seconds between.", jam.perms.add) { jams.setPerms(add: $0) }
+            if jam.access != "open" {
+                row("Control playback", "Play, pause, skip and pick songs for everyone.", jam.perms.control) { jams.setPerms(control: $0) }
+                row("Take songs out", "Remove anyone's songs from the queue.", jam.perms.remove) { jams.setPerms(remove: $0) }
+            } else {
+                Text("In a Jam open to the community, only you control playback and the queue.")
+                    .font(Theme.caption).foregroundStyle(JamInk.three).padding(.horizontal, 14).padding(.vertical, 6)
+            }
+        }
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .jamGlass()
+    }
+
+    private func row(_ title: String, _ body: String, _ on: Bool, _ change: @escaping (Bool) -> Void) -> some View {
+        Toggle(isOn: Binding(get: { on }, set: change)) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(Theme.font(15, .semibold)).foregroundStyle(JamInk.one)
+                Text(body).font(Theme.caption).foregroundStyle(JamInk.two)
+            }
+        }
+        .tint(Theme.accent)
+        .padding(.horizontal, 14).padding(.vertical, 8)
+    }
+}
+
 private struct QueueRow: View {
     let item: JamItem
     let canPick: Bool
@@ -372,7 +412,7 @@ private struct QueueRow: View {
             Artwork(url: item.song.thumbnail, cornerRadius: 10).frame(width: 44, height: 44)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.song.title).font(Theme.font(15, .semibold)).foregroundStyle(JamInk.one).lineLimit(1)
-                Text(item.song.artistLine + "  •  " + item.byName).font(Theme.caption).foregroundStyle(JamInk.two).lineLimit(1)
+                Text(item.song.artistLine + "  •  " + (item.auto ? "Suggested" : item.byName)).font(Theme.caption).foregroundStyle(JamInk.two).lineLimit(1)
             }
             Spacer(minLength: 4)
             if canRemove {
@@ -397,14 +437,26 @@ private struct TalkLine: View {
 
     var body: some View {
         if line.kind != "say" {
-            Text(line.kind == "joined" ? "\(line.from.name) joined" : line.kind == "left" ? "\(line.from.name) left" : "\(line.from.name) is the host now")
-                .font(Theme.label).foregroundStyle(JamInk.three).frame(maxWidth: .infinity)
+            Text(systemWords).font(Theme.label).foregroundStyle(JamInk.three).multilineTextAlignment(.center).lineLimit(2)
+                .frame(maxWidth: .infinity)
         } else {
             HStack(alignment: .top, spacing: 8) {
                 if mine { Spacer(minLength: 40) } else { Avatar(person: line.from, size: 28) }
                 bubble
                 if !mine { Spacer(minLength: 0) }
             }
+        }
+    }
+
+    /// Someone coming, going or taking over, a song or a playlist added.
+    private var systemWords: String {
+        let name = line.from.name
+        switch line.kind {
+        case "joined": return "\(name) joined"
+        case "left": return "\(name) left"
+        case "added": return "\(name) added \(line.body)"
+        case "list": return "\(name) brought in \(line.body) songs"
+        default: return "\(name) is the host now"
         }
     }
 
@@ -426,7 +478,7 @@ private struct TalkLine: View {
     }
 }
 
-/// What's said goes to everyone in the room and is never kept.
+/// What's said goes to everyone in the room, and stays for anyone who walks in until the Jam ends.
 private struct TalkBox: View {
     @State private var draft = ""
 

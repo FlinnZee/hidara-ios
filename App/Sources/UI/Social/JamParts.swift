@@ -312,6 +312,7 @@ struct JamCreateSheet: View {
     @State private var fresh: JamList?
     @State private var title = ""
     @State private var access = "friends"
+    @State private var steerAll = false
     @State private var working = false
     @State private var problem: String?
 
@@ -324,6 +325,8 @@ struct JamCreateSheet: View {
     var body: some View {
         let song = Player.shared.current
         let opens = song.flatMap { JamClock.streamable($0) ? $0 : nil }
+        // The rest of what's queued here (a playlist played or shuffled) comes along, in the order it would have played
+        let upcoming = Player.shared.upcomingPicks.filter(JamClock.streamable)
         let member = Social.shared.member
         let info = fresh ?? list
         let canStart = !working && info?.on != false && info?.left != 0 && (access != "open" || member)
@@ -336,11 +339,12 @@ struct JamCreateSheet: View {
                 .padding(.bottom, 4)
                 namePane
                 whoPane(member)
-                opensPane(song, opens)
+                opensPane(song, opens, more: upcoming.count)
+                if access != "open" { steerPane }
                 Text("Sound effects and the equalizer rest in a Jam, so everyone hears the song the same way. Yours come back when you leave.")
                     .font(Theme.caption).foregroundStyle(JamInk.two).padding(.horizontal, 4)
                 if let problem { Text(problem).font(Theme.caption).foregroundStyle(JamInk.warn).padding(.horizontal, 4) }
-                JamButton(title: working ? "Starting…" : "Start Jam", icon: "headphones", enabled: canStart, wide: true, height: 50) { start(opens) }
+                JamButton(title: working ? "Starting…" : "Start Jam", icon: "headphones", enabled: canStart, wide: true, height: 50) { start(opens, upcoming) }
                     .padding(.top, 4)
                 if let foot = foot(info) {
                     Text(foot).font(Theme.label).foregroundStyle(JamInk.two).frame(maxWidth: .infinity)
@@ -412,7 +416,20 @@ struct JamCreateSheet: View {
         .jamGlass()
     }
 
-    private func opensPane(_ song: Song?, _ opens: Song?) -> some View {
+    /// Friends and invite-only Jams can share the controls from the start.
+    private var steerPane: some View {
+        Toggle(isOn: $steerAll) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Let everyone steer").font(Theme.font(15, .semibold)).foregroundStyle(JamInk.one)
+                Text("Play, pause, skip and take songs out, not only add them.").font(Theme.caption).foregroundStyle(JamInk.two)
+            }
+        }
+        .tint(Theme.accent)
+        .padding(14)
+        .jamGlass()
+    }
+
+    private func opensPane(_ song: Song?, _ opens: Song?, more: Int) -> some View {
         HStack(spacing: 12) {
             Artwork(url: opens?.thumbnail, cornerRadius: 12).frame(width: 48, height: 48)
             VStack(alignment: .leading, spacing: 1) {
@@ -420,6 +437,9 @@ struct JamCreateSheet: View {
                 if let opens {
                     Text(opens.title).font(Theme.font(15, .semibold)).foregroundStyle(JamInk.one).lineLimit(1)
                     Text(opens.artistLine).font(Theme.caption).foregroundStyle(JamInk.two).lineLimit(1)
+                    if more > 0 {
+                        Text("and \(min(more, 199)) more from your queue").font(Theme.label).foregroundStyle(JamInk.two).lineLimit(1)
+                    }
                 } else {
                     Text(song != nil ? "A file on this phone can't open a Jam. Add songs once you're in." : "Nothing is playing. Add songs once you're in.")
                         .font(Theme.caption).foregroundStyle(JamInk.one)
@@ -441,15 +461,17 @@ struct JamCreateSheet: View {
         return "\(info.left) of \(info.perDay) Jams left today"
     }
 
-    private func start(_ opens: Song?) {
+    private func start(_ opens: Song?, _ upcoming: [Song]) {
         guard !working else { return }
         working = true
         problem = nil
         let player = Player.shared
         Task {
             do {
+                let shared = steerAll && access != "open"
                 try await Social.shared.jams.start(title: title, access: access, track: opens,
-                                                   positionMs: Int64(player.positionNow * 1000), playing: player.isPlaying)
+                                                   positionMs: Int64(player.positionNow * 1000), playing: player.isPlaying,
+                                                   upcoming: upcoming, perms: JamPerms(control: shared, remove: shared))
                 dismiss()
                 onStarted()
             } catch {
