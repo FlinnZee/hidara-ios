@@ -24,8 +24,9 @@ struct Person: Hashable, Identifiable, Codable {
     init?(_ j: JSON) {
         guard let id = j.at("id").str else { return nil }
         self.init(id: id, name: j.at("name").str ?? "Someone", handle: j.at("handle").str, av: j.at("av").int ?? 0, badge: j.at("badge").str)
-        og = j.at("og").bool ?? false
-        OldMembers.note(id, og)
+        let old = j.at("og").bool ?? false
+        og = old
+        OldMembers.note(id, old)
     }
 }
 
