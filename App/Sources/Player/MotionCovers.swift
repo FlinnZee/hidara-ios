@@ -84,8 +84,11 @@ actor MotionCovers {
 }
 
 /// A looping, muted clip that fills its frame. It never makes a sound, so it never touches the music.
+/// It only moves while the song plays and the app is on screen: a video left running keeps the
+/// phone awake and warm for nothing.
 struct LoopingVideo: UIViewRepresentable {
     let url: URL
+    var playing = true
 
     final class PlayerView: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
@@ -93,6 +96,31 @@ struct LoopingVideo: UIViewRepresentable {
         var looper: AVPlayerLooper?
         var queue: AVQueuePlayer?
         var current: URL?
+        var wanted = true
+        private var onScreen = true
+        private var watchers: [NSObjectProtocol] = []
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            let center = NotificationCenter.default
+            watchers = [
+                center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.onScreen = false; self?.apply() }
+                },
+                center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.onScreen = true; self?.apply() }
+                },
+            ]
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        deinit { watchers.forEach(NotificationCenter.default.removeObserver) }
+
+        func apply() {
+            guard let queue else { return }
+            if wanted && onScreen { if queue.rate == 0 { queue.play() } } else if queue.rate != 0 { queue.pause() }
+        }
     }
 
     func makeUIView(context: Context) -> PlayerView {
@@ -103,7 +131,8 @@ struct LoopingVideo: UIViewRepresentable {
     }
 
     func updateUIView(_ view: PlayerView, context: Context) {
-        guard view.current != url else { return }
+        view.wanted = playing
+        guard view.current != url else { view.apply(); return }
         view.current = url
         let item = AVPlayerItem(url: url)
         let queue = AVQueuePlayer()
@@ -113,7 +142,7 @@ struct LoopingVideo: UIViewRepresentable {
         view.looper = AVPlayerLooper(player: queue, templateItem: item)
         view.queue = queue
         view.playerLayer.player = queue
-        queue.play()
+        view.apply()
     }
 
     static func dismantleUIView(_ view: PlayerView, coordinator: ()) {

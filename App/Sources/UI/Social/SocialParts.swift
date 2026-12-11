@@ -71,6 +71,7 @@ struct NameLine: View {
         HStack(spacing: 6) {
             Text(person.name).font(font).foregroundStyle(color).lineLimit(1)
             if let badge = person.badge { BadgeMark(badge: badge) }
+            RoleMarks(roles: person.roleList)
             if person.isOld { OgMark() }
         }
     }

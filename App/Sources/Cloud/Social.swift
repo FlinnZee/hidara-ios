@@ -13,6 +13,9 @@ struct Person: Hashable, Identifiable, Codable {
     /// versions (in chats kept on the phone) still read; those are looked up in `OldMembers`.
     var og: Bool? = nil
     var isOld: Bool { og ?? OldMembers.has(id) }
+    /// Roles hidara's admin gave them (Roles.swift). Optional, for people saved by older versions.
+    var roles: [String]? = nil
+    var roleList: [String] { roles ?? RolesSeen.of(id) }
 
     var avatarURL: String? { av > 0 ? "\(CloudAPI.base)/v1/avatar/\(id)?v=\(av)" : nil }
     var isHidara: Bool { id == "hidara" }
@@ -27,6 +30,9 @@ struct Person: Hashable, Identifiable, Codable {
         let old = j.at("og").bool ?? false
         og = old
         OldMembers.note(id, old)
+        let held = j.at("roles").arr.compactMap(\.str)
+        roles = held
+        RolesSeen.note(id, held)
     }
 }
 
@@ -707,6 +713,42 @@ final class Social {
     }
 
     /// Sends a recorded voice message (an .m4a file on this phone, up to a minute).
+    /// With a role (Roles.swift): deletes a message in the community, or mutes or bans whoever sent it.
+    /// The server checks the role and keeps it for the admin; throws with its words when refused.
+    func moderate(_ m: ChatMessage, action: String, hours: Int = 0) async throws {
+        let cid = Self.newCid()
+        let payload: JSONObject = ["t": "mod", "action": action, "id": m.id, "hours": hours, "cid": cid]
+        guard send(payload) else { throw CloudError(message: "Not connected. Try again in a moment.", status: 0) }
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            jamShares[cid] = c
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(10))
+                self?.jamShares.removeValue(forKey: cid)?.resume(throwing: CloudError(message: "hidara didn't answer. Try again.", status: 0))
+            }
+        }
+    }
+
+    /// A picture (people whose role allows them) to a friend or a channel, with words under it.
+    func sendPicture(_ conv: String, data: Data, type: String, w: Int, h: Int, body: String) async throws {
+        guard let token = Cloud.shared.token else { throw CloudError(message: "Sign in to your hidara account first.", status: 401) }
+        guard data.count <= 5_000_000 else { throw CloudError(message: "Keep a picture under 5 MB.", status: 413) }
+        var request = URLRequest(url: URL(string: CloudAPI.base + "/v1/media")!)
+        request.httpMethod = "POST"
+        request.httpBody = data
+        request.setValue(type, forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (answer, response) = try await URLSession.shared.data(for: request)
+        let json = JSON.parse(answer)
+        guard (response as? HTTPURLResponse)?.statusCode == 201, let key = json.at("key").str else {
+            throw CloudError(message: json.at("error").str ?? "That picture couldn't be sent.", status: 0)
+        }
+        var payload = envelope(conv, cid: Self.newCid())
+        payload["images"] = [["key": key, "w": w, "h": h] as JSONObject]
+        let words = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty { payload["body"] = words }
+        guard send(payload) else { throw CloudError(message: "Not connected. Try again in a moment.", status: 0) }
+    }
+
     func sendVoice(_ conv: String, file: URL, ms: Int, replyTo: ChatMessage.Quote? = nil) async {
         guard let token = Cloud.shared.token else { return }
         let cid = Self.newCid()
@@ -978,6 +1020,17 @@ final class Social {
         }
     }
 
+    /// The app is in the background with nothing playing: the live connection closes (it opens
+    /// again the moment the app is back) so the phone can sleep. Friends see you as away meanwhile.
+    func sleep() {
+        guard loop != nil, jams.state == nil else { return }
+        loop?.cancel()
+        loop = nil
+        socket?.cancel(with: .goingAway, reason: nil)
+        socket = nil
+        online = false
+    }
+
     func disconnect() {
         loop?.cancel()
         loop = nil
@@ -1080,6 +1133,9 @@ final class Social {
             } else if typing[msg.from.id] != nil {
                 typing[msg.from.id] = nil
             }
+        case "mod":
+            // What someone with a role did went through
+            if let cid = e.at("cid").str { jamShares.removeValue(forKey: cid)?.resume() }
         case "ack":
             let cid = e.at("cid").str
             if let cid { jamShares.removeValue(forKey: cid)?.resume() }

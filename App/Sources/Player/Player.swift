@@ -252,11 +252,29 @@ final class Player {
         if let song = current { Social.shared.nowPlaying(song, playing: true) }
     }
 
+    @ObservationIgnored private var resting: Task<Void, Never>?
+
+    /// In the background with nothing playing: the audio is let go a few seconds on, so iOS can put
+    /// the app to sleep. Holding it kept the phone awake (and warm) with no music on.
+    func restSoon() {
+        resting?.cancel()
+        resting = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard let self, !Task.isCancelled, !self.isPlaying, !JamDriver.shared.active,
+                  UIApplication.shared.applicationState == .background else { return }
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            Social.shared.sleep()
+            trace("asleep: nothing playing in the background")
+        }
+    }
+
     func pauseHere() {
         player.pause()
         outgoing?.pause()
         isPlaying = false
         updateNowPlaying()
+        // Paused from the lock screen: the app sleeps once the moment has passed
+        if UIApplication.shared.applicationState == .background { restSoon() }
         if let song = current {
             Handoff.shared.push(song, positionMs: Int64(clock.time * 1000), playing: false)
             Social.shared.nowPlaying(song, playing: false)

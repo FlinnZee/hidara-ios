@@ -46,6 +46,7 @@ struct RootView: View {
                 Task { await YouTubeAccount.shared.sync() }
             }
             if now == .background {
+                if !Player.shared.isPlaying { Player.shared.restSoon() }
                 Player.shared.saveListen()
                 Player.shared.saveQueue()
                 Library.shared.save()
@@ -53,6 +54,8 @@ struct RootView: View {
             }
         }
         .overlay { if AppHold.shared.active { HoldView().ignoresSafeArea() } }
+        // A newer version on the website: nothing else until it's updated (never in screenshots for CI)
+        .overlay { if Updates.shared.available && UserDefaults.standard.string(forKey: "screen") == nil { UpdateGate() } }
         .fullScreenCover(isPresented: Binding(get: { !AppSettings.shared.welcomed && UserDefaults.standard.string(forKey: "screen") == nil },
                                               set: { if !$0 { AppSettings.shared.welcomed = true } })) { WelcomeView() }
         .task {

@@ -51,6 +51,8 @@ struct Profile: Codable, Equatable {
     /// Shown on the leaderboards
     var boardVis = true
     var badge: String?
+    /// Roles hidara's admin gave (Roles.swift): their badges, and what the app offers them
+    var roles: [String] = []
     /// Friends, chat and the community were taken away by hidara.
     var suspended = false
     var wait: ProfileWait?
@@ -69,6 +71,7 @@ struct Profile: Codable, Equatable {
         wrappedVis = user.at("wrappedVis").str ?? "friends"
         boardVis = user.at("boardVis").bool ?? true
         badge = user.at("badge").str
+        roles = user.at("roles").arr.compactMap(\.str)
         suspended = user.at("social", "suspended").bool ?? false
         let w = user.at("profileWait")
         if w.exists {
@@ -91,6 +94,7 @@ struct Profile: Codable, Equatable {
         wrappedVis = try c.decodeIfPresent(String.self, forKey: .wrappedVis) ?? "friends"
         boardVis = try c.decodeIfPresent(Bool.self, forKey: .boardVis) ?? true
         badge = try c.decodeIfPresent(String.self, forKey: .badge)
+        roles = try c.decodeIfPresent([String].self, forKey: .roles) ?? []
         suspended = try c.decodeIfPresent(Bool.self, forKey: .suspended) ?? false
         wait = try c.decodeIfPresent(ProfileWait.self, forKey: .wait)
     }

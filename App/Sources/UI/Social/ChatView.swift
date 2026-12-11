@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -538,6 +539,7 @@ private struct MessageRow: View {
                     HStack(spacing: 6) {
                         Text(message.from.name).font(Theme.font(12, .semibold)).foregroundStyle(Theme.fg1).lineLimit(1)
                         if let badge = message.from.badge { BadgeMark(badge: badge) }
+                        RoleMarks(roles: message.from.roleList)
                         if message.from.isOld { OgMark() }
                     }
                     .padding(.leading, 4).padding(.bottom, 3)
@@ -669,6 +671,36 @@ private struct MessageRow: View {
         }
         if !mine && !message.from.isHidara {
             Button(role: .destructive, action: onReport) { Label("Report", systemImage: "flag") }
+        }
+        // Someone with a role, on a community message from someone who ranks lower
+        if let me = Cloud.shared.profile, message.conv.hasPrefix("ch:"), !mine, !message.from.isHidara, message.isSent,
+           Roles.outranks(me.badge, me.roles, message.from.badge, message.from.roleList) {
+            Section("Your role") {
+                if Roles.can(me.badge, me.roles, "delete") {
+                    Button(role: .destructive) { act("delete", 0, "Deleted for everyone.") } label: { Label("Delete for everyone", systemImage: "trash") }
+                }
+                let limit = Roles.can(me.badge, me.roles, "mute") ? Roles.muteLimit(me.badge, me.roles) : 0
+                ForEach([(1, "Mute for an hour"), (24, "Mute for a day"), (168, "Mute for a week")].filter { $0.0 <= limit }, id: \.0) { hours, label in
+                    Button { act("mute", hours, "\(message.from.name) can't post for a while.") } label: { Label(label, systemImage: "speaker.slash") }
+                }
+                if Roles.can(me.badge, me.roles, "ban") {
+                    Button(role: .destructive) { act("ban", 0, "\(message.from.name) is banned from the community.") } label: {
+                        Label("Ban from the community", systemImage: "nosign")
+                    }
+                }
+            }
+        }
+    }
+
+    private func act(_ action: String, _ hours: Int, _ done: String) {
+        let m = message
+        Task {
+            do {
+                try await Social.shared.moderate(m, action: action, hours: hours)
+                Social.shared.say(done)
+            } catch {
+                Social.shared.say((error as? CloudError)?.message ?? error.localizedDescription)
+            }
         }
     }
 
@@ -1021,6 +1053,7 @@ private struct PinsSheet: View {
                             HStack(spacing: 6) {
                                 Text(pin.from.name).font(Theme.font(14, .semibold)).foregroundStyle(Theme.fg0).lineLimit(1)
                                 if let badge = pin.from.badge { BadgeMark(badge: badge) }
+                                RoleMarks(roles: pin.from.roleList)
                                 if pin.from.isOld { OgMark() }
                                 Text(ago(pin.at)).font(Theme.font(11)).foregroundStyle(Theme.fg2).lineLimit(1)
                             }
@@ -1100,10 +1133,46 @@ private struct Composer: View {
         .task(id: draft) { await findMentions() }
     }
 
+    @State private var picture: PhotosPickerItem?
+
+    /// A picture, for people whose role allows them: sent with whatever is in the box as its words.
+    private func sendPicture(_ item: PhotosPickerItem) {
+        picture = nil
+        let words = draft
+        draft = ""
+        Task {
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+                    throw CloudError(message: "That picture couldn't be read.", status: 0)
+                }
+                // A JPEG of a sensible size: photos straight off the camera are far bigger than a chat needs
+                let longest = max(image.size.width, image.size.height)
+                let scale = min(1, 2048 / max(longest, 1))
+                let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+                let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+                guard let jpeg = small.jpegData(compressionQuality: 0.85) else { throw CloudError(message: "That picture couldn't be read.", status: 0) }
+                try await Social.shared.sendPicture(setup.conv, data: jpeg, type: "image/jpeg", w: Int(size.width), h: Int(size.height), body: words)
+            } catch {
+                draft = words
+                Social.shared.say((error as? CloudError)?.message ?? error.localizedDescription)
+            }
+        }
+    }
+
     private var box: some View {
         GlassGroup(spacing: 8) {
             HStack(alignment: .bottom, spacing: 6) {
                 if jamToShare { jamButton }
+                if let me = Cloud.shared.profile, Roles.can(me.badge, me.roles, "images") {
+                    PhotosPicker(selection: $picture, matching: .images) {
+                        Image(systemName: "photo").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.fg1)
+                            .frame(width: 42, height: 42).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .glass(Circle(), interactive: true)
+                    .accessibilityLabel("Send a picture")
+                    .onChange(of: picture) { _, item in if let item { sendPicture(item) } }
+                }
                 Button(action: shareSong) {
                     Image(systemName: "music.note").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.fg1)
                         .frame(width: 42, height: 42).contentShape(Circle())

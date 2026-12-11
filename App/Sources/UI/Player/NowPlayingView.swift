@@ -148,8 +148,11 @@ struct NowPlayingView: View {
         }
         .onChange(of: lyrics) { _, now in follower.set(now) }
         .onChange(of: offsetMs) { _, now in follower.offsetMs = now }
-        .onAppear { follower.start() }
+        .onAppear { follower.start(); follower.pace(playing: player.isPlaying, lyrics: mode == .lyrics) }
         .onDisappear { follower.stop() }
+        // The lyrics clock runs fast only while it shows something moving
+        .onChange(of: player.isPlaying) { _, on in follower.pace(playing: on, lyrics: router.mode == .lyrics) }
+        .onChange(of: router.mode) { _, now in follower.pace(playing: player.isPlaying, lyrics: now == .lyrics) }
     }
 
     private var extrasKey: String {
@@ -164,7 +167,7 @@ struct NowPlayingView: View {
     private func hero(_ song: Song, width: CGFloat, shade: CGFloat) -> some View {
         let player = Player.shared
         return Artwork(url: song.thumbnail.map { Parse.upscale($0, size: 1200) }, cornerRadius: 0)
-            .overlay { if let motion { LoopingVideo(url: motion) } }
+            .overlay { if let motion { LoopingVideo(url: motion, playing: player.isPlaying) } }
             .overlay(alignment: .top) {
                 // Shade over its top for the status bar and the grabber to read on
                 LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .black.opacity(0.2), location: 0.55),

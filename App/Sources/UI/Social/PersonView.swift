@@ -125,6 +125,7 @@ struct PersonView: View {
             HStack(spacing: 8) {
                 Text(person.name).font(Theme.font(26, .bold)).foregroundStyle(Theme.fg0).multilineTextAlignment(.center)
                 if let badge = person.badge { BadgeMark(badge: badge) }
+                RoleMarks(roles: person.roleList)
                 if person.isOld { OgMark() }
             }
             .padding(.top, 12)

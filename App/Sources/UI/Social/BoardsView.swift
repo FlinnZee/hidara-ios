@@ -273,6 +273,7 @@ private struct PlaceRow: View {
                 HStack(spacing: 6) {
                     Text(entry.person.name).font(Theme.rowTitle).foregroundStyle(mine ? Theme.accent : Theme.fg0).lineLimit(1)
                     if let badge = entry.person.badge { BadgeMark(badge: badge) }
+                    RoleMarks(roles: entry.person.roleList)
                     if entry.person.isOld { OgMark() }
                 }
                 GeometryReader { geo in

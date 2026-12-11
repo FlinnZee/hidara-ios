@@ -135,6 +135,16 @@ final class LyricFollower {
         self.proxy = proxy
     }
 
+    /// How often to draw: smooth for the lyrics while the song plays, less for the line under the
+    /// song's name, and barely at all while it's paused (the screen still follows a seek).
+    func pace(playing: Bool, lyrics: Bool) {
+        guard let link else { return }
+        let range = !playing ? CAFrameRateRange(minimum: 8, maximum: 15, preferred: 10)
+            : lyrics ? CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            : CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        link.preferredFrameRateRange = range
+    }
+
     func stop() {
         link?.invalidate()
         link = nil
