@@ -56,6 +56,12 @@ final class Player {
     @ObservationIgnored private var radioSeed: String?
     @ObservationIgnored private var original: [Song] = []
     @ObservationIgnored private var retried = Set<String>()
+    /// The length the source gave (YouTube's own, not the file's), and whether the clock ended the song
+    @ObservationIgnored private var knownLength: Double = 0
+    @ObservationIgnored private var endedByClock = false
+    /// A music video that keeps stopping to load gives way to the song's own sound
+    @ObservationIgnored private var stallObserver: NSObjectProtocol?
+    @ObservationIgnored private var videoStalls = 0
     @ObservationIgnored private var listenedMs: Int64 = 0
     @ObservationIgnored private var listenId: String?
     @ObservationIgnored private var lastTick: Double = 0
@@ -311,6 +317,7 @@ final class Player {
 
     func seekHere(to seconds: Double) {
         let t = max(0, seconds)
+        endedByClock = false
         clock.time = t
         lastTick = t
         jumps += 1
@@ -374,7 +381,53 @@ final class Player {
                 return
             }
             guard let self, self.current?.id == song.id, !self.showingVideo, MusicVideos.shared.allowed, self.outgoing == nil else { return }
-            self.start(stream, song: song, autoplay: self.isPlaying, from: self.positionNow, swap: true)
+            // Loaded while the song plays on, so the switch doesn't stop to wait for the video
+            guard let warm = await Player.warmUp(stream, from: self.positionNow + 0.5) else {
+                trace("music video \(videoId) for \(song.id) didn't load in time")
+                videos.giveUp(on: song.id)
+                return
+            }
+            guard self.current?.id == song.id, !self.showingVideo, MusicVideos.shared.allowed, self.outgoing == nil else { return }
+            self.start(stream, song: song, autoplay: self.isPlaying, from: self.positionNow, swap: true, prepared: warm)
+        }
+    }
+
+    /// A video's item, loaded on a silent player of its own from `from`; nil when it fails or takes
+    /// over 12 s to be ready to play smoothly.
+    private static func warmUp(_ stream: ResolvedStream, from: Double) async -> AVPlayerItem? {
+        let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": stream.headers])
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 30
+        let warm = AVPlayer()
+        warm.isMuted = true
+        warm.replaceCurrentItem(with: item)
+        defer { warm.replaceCurrentItem(with: nil) }
+        let deadline = Date().addingTimeInterval(12)
+        var sought = false
+        while Date() < deadline {
+            if item.status == .failed { return nil }
+            if item.status == .readyToPlay {
+                if !sought {
+                    sought = true
+                    _ = await item.seek(to: CMTime(seconds: from, preferredTimescale: 1000))
+                } else if item.isPlaybackLikelyToKeepUp {
+                    return item
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return nil
+    }
+
+    /// Back to the song's own sound from the video, at the same moment.
+    private func backToSong(_ song: Song, why: String) {
+        trace("music video for \(song.id) gave way: \(why)")
+        MusicVideos.shared.giveUp(on: song.id)
+        let at = positionNow
+        Task { [weak self] in
+            guard let stream = try? await StreamResolver.shared.resolve(song) else { return }
+            guard let self, self.current?.id == song.id, self.showingVideo else { return }
+            self.start(stream, song: song, autoplay: self.isPlaying, from: at, swap: true)
         }
     }
 
@@ -395,10 +448,11 @@ final class Player {
     }
 
     /// `swap`: the same song from another source (its video, or back): nothing is announced again.
-    private func start(_ stream: ResolvedStream, song: Song, autoplay: Bool, from startAt: Double = 0, swap: Bool = false) {
-        let asset = stream.url.isFileURL ? AVURLAsset(url: stream.url)
-            : AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": stream.headers])
-        let item = AVPlayerItem(asset: asset)
+    private func start(_ stream: ResolvedStream, song: Song, autoplay: Bool, from startAt: Double = 0, swap: Bool = false,
+                       prepared: AVPlayerItem? = nil) {
+        let asset = (prepared?.asset as? AVURLAsset) ?? (stream.url.isFileURL ? AVURLAsset(url: stream.url)
+            : AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": stream.headers]))
+        let item = prepared ?? AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 30
         item.audioTimePitchAlgorithm = AppSettings.shared.pitchFollows ? .varispeed : .spectral
         // The sound effects run in a tap on the audio track
@@ -410,6 +464,8 @@ final class Player {
         kbps = stream.kbps
         trace("start \(song.id) \(song.title) via \(stream.via)")
         if stream.durationMs > 0 { duration = Double(stream.durationMs) / 1000 }
+        knownLength = stream.durationMs > 0 ? Double(stream.durationMs) / 1000 : 0
+        endedByClock = false
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             let status = item.status
             let message = item.error?.localizedDescription
@@ -420,12 +476,29 @@ final class Player {
                     trace("ready \(song.id)")
                     self.isLoading = false
                     let seconds = item.asset.duration.seconds
-                    if seconds.isFinite, seconds > 0 { self.duration = seconds }
+                    if seconds.isFinite, seconds > 0 {
+                        let length = Player.trustedLength(known: self.knownLength, container: seconds)
+                        if length != seconds { trace("file says \(Int(seconds)) s, the song is \(Int(length)) s") }
+                        self.duration = length
+                    }
                     self.updateNowPlaying()
                 case .failed:
                     trace("item failed \(song.id): \(message ?? "")")
                     self.itemFailed(song, message: message ?? "Playback failed")
                 default: break
+                }
+            }
+        }
+        if let stallObserver { NotificationCenter.default.removeObserver(stallObserver) }
+        stallObserver = nil
+        videoStalls = 0
+        if stream.via == "video" {
+            stallObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.player.currentItem === item, self.showingVideo else { return }
+                    self.videoStalls += 1
+                    trace("music video stalled (\(self.videoStalls))")
+                    if self.videoStalls >= 3 { self.backToSong(song, why: "kept stopping to load") }
                 }
             }
         }
@@ -462,6 +535,11 @@ final class Player {
 
     /// A stream that stopped working (expired or refused): resolve it again once, from where it was.
     private func itemFailed(_ song: Song, message: String) {
+        // A video that fails isn't the song failing: its own sound goes on
+        if showingVideo {
+            backToSong(song, why: message)
+            return
+        }
         let at = clock.time
         Task {
             await StreamResolver.shared.forget(song.id)
@@ -496,6 +574,13 @@ final class Player {
                 if self.current?.id == song.id { self.next() }
             }
         }
+    }
+
+    /// The song's length: the file's own, unless the source's length is known and the file disagrees
+    /// by more than a few seconds (then the source is right).
+    nonisolated static func trustedLength(known: Double, container: Double) -> Double {
+        guard known > 0 else { return container }
+        return abs(container - known) > max(3, known * 0.03) ? known : container
     }
 
     private func ended() {
@@ -555,6 +640,14 @@ final class Player {
         if Int(seconds) / 10 != Int(lastTick) / 10, isPlaying { trace("playing \(current?.id ?? "") at \(Int(seconds)) s, rate \(player.rate)") }
         lastTick = seconds
         clock.time = seconds
+        // Some of YouTube's audio files say they're longer than the song (often twice): the player
+        // would go on in silence to that length, so the song ends when its real length is reached
+        if knownLength > 0, !endedByClock, isPlaying, !isLoading, outgoing == nil, seconds >= knownLength + 1 {
+            endedByClock = true
+            trace("song ran out at \(Int(seconds)) s")
+            ended()
+            return
+        }
         if let at = sleepAt, Date() >= at {
             sleepAt = nil
             pauseHere()

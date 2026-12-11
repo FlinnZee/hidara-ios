@@ -16,11 +16,12 @@ enum Roles {
     static let order = ["leader", "mod", "helper", "artist", "vip", "og"]
     static let all: [String: Info] = [
         "leader": Info(label: "Leader", bg: Color(hex: 0x4A3A10), fg: Color(hex: 0xF2C14E), icon: "crown.fill",
-                       can: ["images", "delete", "mute", "ban", "everyone"], muteHours: 168),
+                       can: ["images", "links", "delete", "mute", "ban", "everyone"], muteHours: 168),
         "mod": Info(label: "Mod", bg: Color(hex: 0x12392B), fg: Color(hex: 0x4ADE80), icon: "checkmark.shield.fill",
-                    can: ["images", "delete", "mute"], muteHours: 24),
-        "helper": Info(label: "Helper", bg: Color(hex: 0x0F3540), fg: Color(hex: 0x5AD1E6), icon: "lifepreserver.fill", can: ["images"]),
-        "artist": Info(label: "Artist", bg: Color(hex: 0x33194A), fg: Color(hex: 0xC084FC), icon: "music.mic", can: ["images"]),
+                    can: ["images", "links", "delete", "mute"], muteHours: 24),
+        "helper": Info(label: "Helper", bg: Color(hex: 0x0F3540), fg: Color(hex: 0x5AD1E6), icon: "lifepreserver.fill",
+                       can: ["images", "links", "mute"], muteHours: 1),
+        "artist": Info(label: "Artist", bg: Color(hex: 0x33194A), fg: Color(hex: 0xC084FC), icon: "music.mic", can: ["images", "links"]),
         "vip": Info(label: "VIP", bg: Color(hex: 0x4A1530), fg: Color(hex: 0xF472B6), icon: "diamond.fill", can: ["images"]),
         "og": Info(label: "OG", bg: .clear, fg: Theme.accent, icon: nil, can: []),
     ]
@@ -34,7 +35,7 @@ enum Roles {
         max(badgeRank[badge ?? ""] ?? 0, known(roles).map { roleRank[$0] ?? 0 }.max() ?? 0)
     }
 
-    /** Whether someone's badge or roles let them do something: "images", "delete", "mute", "ban". */
+    /** Whether someone's badge or roles let them do something: "images", "links", "delete", "mute", "ban". */
     static func can(_ badge: String?, _ roles: [String], _ what: String) -> Bool {
         badgeRank[badge ?? ""] != nil || known(roles).contains { all[$0]?.can.contains(what) == true }
     }

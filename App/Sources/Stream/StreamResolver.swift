@@ -69,10 +69,10 @@ actor StreamResolver {
     private var visitor: String?
     private var visitorAt = Date.distantPast
     /// Song info for the JioSaavn fallback (it searches by title and artist).
-    private var info: [String: (String, String)] = [:]
+    private var info: [String: (title: String, artist: String, ms: Int64?)] = [:]
 
     func remember(_ song: Song) {
-        info[song.id] = (song.title, song.artists.first?.name ?? "")
+        info[song.id] = (song.title, song.artists.map(\.name).joined(separator: " "), song.durationMs)
     }
 
     func cached(_ videoId: String) -> ResolvedStream? {
@@ -137,11 +137,11 @@ actor StreamResolver {
     }
 
     private func jioSaavn(_ videoId: String) async -> ResolvedStream? {
-        guard let pair = info[videoId] else { return nil }
-        let (title, artist) = pair
-        guard let found = await JioSaavn.resolve(title: title, artist: artist) else { return nil }
+        guard let song = info[videoId] else { return nil }
+        guard let found = await JioSaavn.resolve(title: song.title, artist: song.artist, durationMs: song.ms) else { return nil }
         let stream = ResolvedStream(videoId: videoId, url: found.url, mimeType: "audio/mp4", kbps: found.kbps ?? 320,
-                                    expiresAt: Date().addingTimeInterval(86_400), durationMs: 0, headers: [:], via: "jiosaavn")
+                                    expiresAt: Date().addingTimeInterval(86_400), durationMs: Int64(found.seconds ?? 0) * 1000,
+                                    headers: [:], via: "jiosaavn")
         do { try await probe(stream) } catch { return nil }
         trace("stream \(videoId) via jiosaavn")
         return stream

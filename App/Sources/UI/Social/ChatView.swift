@@ -392,7 +392,7 @@ private struct ChatScreen<Strip: View, Actions: View>: View {
         .alert("About chats", isPresented: $notice) {
             Button("Got it") { social.chatNoticeSeen = true }
         } message: {
-            Text("Chats are kept on hidara for 30 days so your phone and PC stay in step, then they're cleared from the server.\n\nThis phone keeps its own copy for as long as you like. You can back up your chats to a file any time in Friends settings.\n\nLinks can't be sent. Share songs with the song button instead.")
+            Text("Chats are kept on hidara for 30 days so your phone and PC stay in step, then they're cleared from the server.\n\nThis phone keeps its own copy for as long as you like. You can back up your chats to a file any time in Friends settings.\n\nLinks can't be sent, except by people whose role allows them. Share songs with the song button instead.")
         }
         .sheet(item: $reporting) { message in ReportSheet(person: message.from, messageId: message.id) }
         .fullScreenCover(item: $viewing) { PhotoViewer(pic: $0) }
@@ -609,7 +609,7 @@ private struct MessageRow: View {
                 AttachView(images: message.images, link: message.link, mine: mine, onPhoto: onPhoto)
             }
             if !message.body.isEmpty {
-                Text(mentionText(message.body, mine: mine, myHandle: myHandle, links: message.from.isHidara))
+                Text(mentionText(message.body, mine: mine, myHandle: myHandle, links: message.from.isHidara || Roles.can(message.from.badge, message.from.roleList, "links")))
                     .font(Theme.font(16)).foregroundStyle(mine ? .white : Theme.fg0).tint(mine ? .white : Theme.accent)
             }
             if let line = metaLine {

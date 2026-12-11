@@ -43,6 +43,12 @@ final class MusicVideos {
         return found
     }
 
+    /// The video failed or kept stopping to load: the song plays on its own until the app restarts.
+    func giveUp(on songId: String) {
+        ids[songId] = nil
+        none.insert(songId)
+    }
+
     private static func lookUp(_ songId: String) async -> String? {
         guard let page = try? await YouTubeMusic.shared.api.next(videoId: songId) else { return nil }
         let items = page.at("contents", "singleColumnMusicWatchNextResultsRenderer", "tabbedRenderer", "watchNextTabbedResultsRenderer",

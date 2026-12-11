@@ -6,6 +6,7 @@ enum JioSaavn {
     struct Found {
         let url: URL
         let kbps: Int?
+        var seconds: Int? = nil
     }
 
     private static let base = String(data: Data(base64Encoded: "aHR0cHM6Ly93d3cuamlvc2Fhdm4uY29tL2FwaS5waHA=")!, encoding: .utf8)!
@@ -57,13 +58,21 @@ enum JioSaavn {
         return URL(string: rewritten).map { Found(url: $0, kbps: target) }
     }
 
-    static func resolve(title: String, artist: String) async -> Found? {
+    static func resolve(title: String, artist: String, durationMs: Int64?) async -> Found? {
         let query = "\(title) \(artist)".trimmed
         guard !query.isEmpty, let search = await fetch(request("search.getResults", [("q", query), ("p", "1"), ("n", "10")])) else { return nil }
-        let results = search.at("results").arr.sorted { a, b in
+        let all = search.at("results").arr.sorted { a, b in
             let ea = a.at("explicit_content").str == "1", eb = b.at("explicit_content").str == "1"
             return ea && !eb
         }
+        // Only the same song: JioSaavn's first answer is often another one (see SaavnMatch)
+        let results = all.filter { song in
+            let names = song.at("more_info", "artistMap", "primary_artists").arr.compactMap { $0.at("name").str }
+            return SaavnMatch.matches(wantTitle: title, wantArtists: artist, wantMs: durationMs, title: song.at("title").str ?? "",
+                                      artists: names.isEmpty ? [song.at("subtitle").str ?? ""] : names,
+                                      seconds: Int(song.at("more_info", "duration").str ?? ""))
+        }
+        if results.isEmpty { trace("jiosaavn: no match for \(title) (\(all.count) other songs)") }
         for song in results.prefix(5) {
             guard let id = song.at("id").str,
                   let details = await fetch(request("song.getDetails", [("pids", id)])) else { continue }
@@ -73,7 +82,9 @@ enum JioSaavn {
             guard let enc = info.at("encrypted_media_url").str, let plain = decrypt(enc),
                   let found = best(plain, supports320: info.at("320kbps").str?.lowercased() == "true") else { continue }
             if let k = found.kbps, k < minimumKbps { continue }
-            return found
+            var same = found
+            same.seconds = Int(song.at("more_info", "duration").str ?? "")
+            return same
         }
         return nil
     }
