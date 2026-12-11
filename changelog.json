@@ -20,6 +20,11 @@
       },
       {
         "kind": "fixed",
+        "title": "Lyrics light up as they're sung",
+        "text": "The line being sung lights up word by word again, and long songs scroll through their lyrics more smoothly."
+      },
+      {
+        "kind": "fixed",
         "title": "Sound effects come back on",
         "text": "Turning sound effects off no longer greys out the switch. Change any effect and they come back on."
       },
