@@ -130,7 +130,7 @@ struct WrappedView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(w.minutes.formatted()).font(Theme.font(64, .heavy)).foregroundStyle(Theme.fg0).minimumScaleFactor(0.5)
                         Text("minutes listened").font(Theme.font(20, .bold)).foregroundStyle(Theme.fg1)
-                        Text("\(w.plays.formatted()) plays").font(Theme.body).foregroundStyle(Theme.accent)
+                        Text(w.plays == 1 ? "1 play" : "\(w.plays.formatted()) plays").font(Theme.body).foregroundStyle(Theme.accent)
                         if w.pcMinutes > 0 {
                             Text("\(w.phoneMinutes.formatted()) min on your phone, \(w.pcMinutes.formatted()) min on your PC")
                                 .font(Theme.caption).foregroundStyle(Theme.fg2)

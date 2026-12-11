@@ -1,13 +1,26 @@
 import SwiftUI
 
 struct ExploreView: View {
+    var body: some View {
+        ScrollView {
+            ExploreContent()
+                .padding(.vertical, 8)
+                .padding(.bottom, 24)
+        }
+        .background(Theme.bg0)
+        .navigationTitle("Explore")
+    }
+}
+
+/// What's new, moods and genres, charts: shown in Search before anything is typed (the tab bar has
+/// room for five, and the leaderboard took Explore's place there).
+struct ExploreContent: View {
     @Environment(Router.self) private var router
     @State private var page: ExplorePage?
     @State private var error: String?
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 28) {
+        LazyVStack(alignment: .leading, spacing: 28) {
                 if let page {
                     GlassGroup(spacing: 10) {
                         HStack(spacing: 10) {
@@ -34,14 +47,8 @@ struct ExploreView: View {
                 } else {
                     LoadingRows()
                 }
-            }
-            .padding(.vertical, 8)
-            .padding(.bottom, 24)
         }
-        .background(Theme.bg0)
-        .navigationTitle("Explore")
         .task { if page == nil { await load() } }
-        .refreshable { await load() }
     }
 
     private func load() async {

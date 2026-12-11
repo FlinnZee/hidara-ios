@@ -23,7 +23,7 @@ enum DemoRoute {
             case "library":
                 router.tab = .library
             case "explore":
-                router.tab = .explore
+                router.tab = .search
             case "teaser":
                 router.tab = .friends
             case "ranks":

@@ -79,12 +79,10 @@ struct SearchView: View {
         Task { await model.run(text) }
     }
 
+    /// Before anything is typed: the latest searches, then everything to explore.
     @ViewBuilder private var recent: some View {
-        let searches = Library.shared.recentSearches
-        if searches.isEmpty {
-            MessageView(title: "Find something to play", message: "Search songs, artists, albums and playlists from YouTube Music.")
-                .padding(.top, 24)
-        } else {
+        let searches = Array(Library.shared.recentSearches.prefix(5))
+        if !searches.isEmpty {
             HStack {
                 Text("Recent searches").font(Theme.headline)
                 Spacer()
@@ -104,6 +102,7 @@ struct SearchView: View {
                 .buttonStyle(.plain)
             }
         }
+        ExploreContent().padding(.top, searches.isEmpty ? 8 : 20)
     }
 
     @ViewBuilder private var suggestionList: some View {
