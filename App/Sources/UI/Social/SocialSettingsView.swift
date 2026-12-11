@@ -78,6 +78,17 @@ struct SocialSettingsView: View {
                 })) {
                     Label("Share my Wrapped with friends", systemImage: "sparkles")
                 }
+                Toggle(isOn: Binding(get: { me.boardVis }, set: { on in
+                    act { try await Social.shared.setBoardVisibility(on) }
+                })) {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Show me on the leaderboards")
+                            Text("Off: nobody sees your name or your listening time on the boards. Your time still counts for you.")
+                                .font(Theme.font(12)).foregroundStyle(Theme.fg2)
+                        }
+                    } icon: { Image(systemName: "trophy") }
+                }
             }
         } footer: {
             Text("Only friends see your listening and Wrapped. Your email is never shown. hidara can't read your private chats unless someone reports a message.")

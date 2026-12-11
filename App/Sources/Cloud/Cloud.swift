@@ -48,6 +48,8 @@ struct Profile: Codable, Equatable {
     /// Who sees what's playing and the Wrapped: "friends" or "me".
     var activityVis = "friends"
     var wrappedVis = "friends"
+    /// Shown on the leaderboards
+    var boardVis = true
     var badge: String?
     /// Friends, chat and the community were taken away by hidara.
     var suspended = false
@@ -65,6 +67,7 @@ struct Profile: Codable, Equatable {
         createdAt = user.at("createdAt").int64 ?? 0
         activityVis = user.at("activityVis").str ?? "friends"
         wrappedVis = user.at("wrappedVis").str ?? "friends"
+        boardVis = user.at("boardVis").bool ?? true
         badge = user.at("badge").str
         suspended = user.at("social", "suspended").bool ?? false
         let w = user.at("profileWait")
@@ -86,6 +89,7 @@ struct Profile: Codable, Equatable {
         createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
         activityVis = try c.decodeIfPresent(String.self, forKey: .activityVis) ?? "friends"
         wrappedVis = try c.decodeIfPresent(String.self, forKey: .wrappedVis) ?? "friends"
+        boardVis = try c.decodeIfPresent(Bool.self, forKey: .boardVis) ?? true
         badge = try c.decodeIfPresent(String.self, forKey: .badge)
         suspended = try c.decodeIfPresent(Bool.self, forKey: .suspended) ?? false
         wait = try c.decodeIfPresent(ProfileWait.self, forKey: .wait)
@@ -228,9 +232,11 @@ final class Cloud {
         } catch {}
     }
 
-    func update(name: String? = nil, bio: String? = nil, handle: String? = nil, activityVis: String? = nil, wrappedVis: String? = nil) async throws {
+    func update(name: String? = nil, bio: String? = nil, handle: String? = nil, activityVis: String? = nil, wrappedVis: String? = nil,
+                boardVis: Bool? = nil) async throws {
         guard let token else { return }
         var body: JSONObject = [:]
+        if let boardVis { body["boardVis"] = boardVis }
         if let name { body["name"] = name }
         if let bio { body["bio"] = bio }
         if let handle { body["handle"] = handle }
@@ -312,6 +318,11 @@ final class Cloud {
                 let more = try await round(token)
                 if !more { break }
             }
+            // Now and then: does the account hold as many plays as this phone? Wrapped differs between devices otherwise
+            if Date().timeIntervalSince1970 - defaults.double(forKey: "cloud.totalsAt") > 6 * 3600 {
+                defaults.set(Date().timeIntervalSince1970, forKey: "cloud.totalsAt")
+                try await compareTotals(token)
+            }
             lastSyncAt = Date()
             lastError = nil
         } catch let e as CloudError {
@@ -351,8 +362,38 @@ final class Cloud {
                     thumbnail: d.at("thumbnail").str, isVideo: d.at("isVideo").bool ?? false)
     }
 
+    /// The account says how many plays it holds. A phone with fewer fetches everything again (plays
+    /// are never counted twice); one with more sends everything again. Each once a launch.
+    private func compareTotals(_ token: String) async throws {
+        let more = try await round(token, check: true)
+        guard !more, let there = lastTotals else { return }
+        let here = library.syncedPlayCount
+        if there > here && !repairedPull {
+            repairedPull = true
+            cursor = 0
+        } else if here > there && !repairedPush {
+            repairedPush = true
+            library.repushPlays()
+        } else {
+            return
+        }
+        var rounds = 0
+        while rounds < 40 {
+            rounds += 1
+            let more = try await round(token)
+            if !more { break }
+        }
+    }
+
+    @ObservationIgnored private var lastTotals: Int?
+    @ObservationIgnored private var repairedPull = false
+    @ObservationIgnored private var repairedPush = false
+
+    /// The listener's clock, in minutes ahead of UTC, for the after-midnight board.
+    private var tzMinutes: Int { TimeZone.current.secondsFromGMT() / 60 }
+
     /// One exchange; true when there is more to send or fetch.
-    private func round(_ token: String) async throws -> Bool {
+    private func round(_ token: String, check: Bool = false) async throws -> Bool {
         // Files on this phone mean nothing elsewhere
         let likes = library.dirtyLikes.filter { !$0.0.hasPrefix(LocalMusic.prefix) }
         let plays = library.unpushedPlays(limit: 1500).filter { !$0.songId.hasPrefix(LocalMusic.prefix) }
@@ -367,14 +408,16 @@ final class Cloud {
         for id in likes.map { $0.0 } + plays.map(\.songId) + playlists.flatMap(\.songIds) where seen.insert(id).inserted { ids.append(id) }
         let songs = ids.compactMap { library.song($0) }
 
-        let body: JSONObject = [
+        var body: JSONObject = [
+            "tz": tzMinutes,
             "since": NSNumber(value: cursor),
             "songs": songs.map { ["id": $0.id, "data": songData($0)] as JSONObject },
             "likes": likes.map { id, like in
                 ["id": id, "liked": like.likedAt != nil, "at": NSNumber(value: like.changedAt)] as JSONObject
             },
             "plays": plays.map { p in
-                ["id": p.id, "songId": p.songId, "at": NSNumber(value: p.at), "ms": NSNumber(value: p.ms), "skipped": p.skipped, "source": p.source] as JSONObject
+                ["id": p.id, "songId": p.songId, "at": NSNumber(value: p.at), "ms": NSNumber(value: p.ms), "skipped": p.skipped, "source": p.source,
+                 "jam": p.jam == true] as JSONObject
             },
             "playlists": playlists.map { p in
                 [
@@ -391,7 +434,9 @@ final class Cloud {
                 return ["kind": s.kind, "id": s.id, "saved": !s.deleted, "at": NSNumber(value: s.at), "data": data]
             },
         ]
+        if check { body["check"] = true }
         let answer = try await CloudAPI.call("POST", "/v1/sync", token: token, body: body)
+        if check { lastTotals = answer.at("totals", "plays").int }
         library.sent(likes: likes, plays: plays, playlists: playlists, saved: saved)
 
         let remoteSongs = answer.at("songs").arr.compactMap(songFrom)
@@ -402,7 +447,7 @@ final class Cloud {
         let remotePlays: [Play] = answer.at("plays").arr.compactMap { p in
             guard let id = p.at("id").str, let songId = p.at("songId").str, let at = p.at("at").int64 else { return nil }
             return Play(id: id, songId: songId, at: at, ms: p.at("ms").int64 ?? 0, skipped: p.at("skipped").bool ?? false,
-                        source: p.at("source").str ?? "", pushed: true)
+                        source: p.at("source").str ?? "", pushed: true, jam: p.at("jam").bool == true ? true : nil)
         }
         let remoteLists: [UserPlaylist] = answer.at("playlists").arr.compactMap { p in
             guard let uid = p.at("uid").str, let updated = p.at("updatedAt").int64 else { return nil }

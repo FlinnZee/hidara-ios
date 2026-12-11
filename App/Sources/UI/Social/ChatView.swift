@@ -538,6 +538,7 @@ private struct MessageRow: View {
                     HStack(spacing: 6) {
                         Text(message.from.name).font(Theme.font(12, .semibold)).foregroundStyle(Theme.fg1).lineLimit(1)
                         if let badge = message.from.badge { BadgeMark(badge: badge) }
+                        if message.from.isOld { OgMark() }
                     }
                     .padding(.leading, 4).padding(.bottom, 3)
                 }
@@ -1020,6 +1021,7 @@ private struct PinsSheet: View {
                             HStack(spacing: 6) {
                                 Text(pin.from.name).font(Theme.font(14, .semibold)).foregroundStyle(Theme.fg0).lineLimit(1)
                                 if let badge = pin.from.badge { BadgeMark(badge: badge) }
+                                if pin.from.isOld { OgMark() }
                                 Text(ago(pin.at)).font(Theme.font(11)).foregroundStyle(Theme.fg2).lineLimit(1)
                             }
                             Text(pinPreview(pin)).font(Theme.body).foregroundStyle(Theme.fg1)

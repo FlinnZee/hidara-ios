@@ -10,6 +10,8 @@ struct Play: Codable, Hashable, Identifiable {
     var skipped: Bool
     var source: String
     var pushed: Bool = false
+    /// Heard in a Jam (optional, so history saved by older versions still reads)
+    var jam: Bool? = nil
 }
 
 struct Like: Codable, Hashable {
@@ -136,17 +138,18 @@ final class Library {
 
     /// Adds a listen, or updates the one with `id` (a listen saved early, when the app went to the background).
     @discardableResult
-    func upsertPlay(_ id: String?, song: Song, ms: Int64, skipped: Bool) -> String {
+    func upsertPlay(_ id: String?, song: Song, ms: Int64, skipped: Bool, jam: Bool = false) -> String {
         remember(song)
         if let id, let i = plays.firstIndex(where: { $0.id == id }) {
             plays[i].ms = ms
             plays[i].skipped = skipped
             plays[i].pushed = false
+            if jam { plays[i].jam = true }
             changed()
             return id
         }
         let newId = id ?? UUID().uuidString.lowercased()
-        plays.append(Play(id: newId, songId: song.id, at: nowMs(), ms: ms, skipped: skipped, source: "phone"))
+        plays.append(Play(id: newId, songId: song.id, at: nowMs(), ms: ms, skipped: skipped, source: "phone", jam: jam ? true : nil))
         if plays.count > 20_000 { plays.removeFirst(plays.count - 20_000) }
         changed()
         return newId
@@ -256,7 +259,17 @@ final class Library {
     // Sync support (see CloudSync)
 
     var dirtyLikes: [(String, Like)] { likes.filter(\.value.dirty).map { ($0.key, $0.value) } }
-    func unpushedPlays(limit: Int) -> [Play] { Array(plays.lazy.filter { !$0.pushed }.prefix(limit)) }
+    /// YouTube Music's history stays on this phone: every device reads it for itself
+    func unpushedPlays(limit: Int) -> [Play] { Array(plays.lazy.filter { !$0.pushed && $0.source != "ytmusic" }.prefix(limit)) }
+    /// The plays the account counts (as its totals do): heard, not read from a history, not a file on this phone
+    var syncedPlayCount: Int {
+        plays.lazy.filter { !$0.skipped && !WrappedRules.fromHistory($0.source) && !$0.songId.hasPrefix(LocalMusic.prefix) }.count
+    }
+
+    /// Everything is sent again (the account turned out to hold fewer plays than this phone)
+    func repushPlays() {
+        for i in plays.indices { plays[i].pushed = false }
+    }
     var dirtyPlaylists: [UserPlaylist] { playlists.filter(\.dirty) }
     var dirtySaved: [SavedItem] { saved.values.filter(\.dirty) }
     func song(_ id: String) -> Song? { songs[id] }

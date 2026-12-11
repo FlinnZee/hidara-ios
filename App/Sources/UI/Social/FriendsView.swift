@@ -200,10 +200,15 @@ private struct FriendsHome: View {
                         }
                     }
                 }
-                if !listening.isEmpty {
+                // You first, so you see your activity the way friends do
+                let mine = AppSettings.shared.sharePresence && Player.shared.isPlaying ? Player.shared.current : nil
+                if !listening.isEmpty || mine != nil {
                     SectionHeader(title: "Listening now").padding(.bottom, 10)
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 12) {
+                            if let mine, let me = Cloud.shared.profile {
+                                YouListeningCard(song: mine, person: Person(id: me.id, name: "You", handle: me.handle, av: me.avatarVersion, badge: me.badge))
+                            }
                             ForEach(listening) { entry in ListeningCard(entry: entry) }
                         }
                         .padding(.horizontal, Theme.gutter)
@@ -334,6 +339,28 @@ private struct ListeningCard: View {
             .contentShape(Rectangle())
             .onTapGesture { router.open(.person(entry.person.id)) }
         }
+    }
+}
+
+/// What you're playing, as friends see it on their Friends page.
+private struct YouListeningCard: View {
+    let song: Song
+    let person: Person
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Artwork(url: song.thumbnail, cornerRadius: 14).frame(width: 150, height: 150)
+                .overlay(alignment: .bottomLeading) {
+                    Avatar(person: person, size: 30, online: true).padding(2).background(.black.opacity(0.55), in: Circle()).padding(8)
+                }
+            Text("You").font(Theme.font(13, .semibold)).foregroundStyle(Theme.accent).lineLimit(1).padding(.top, 8)
+            Text(song.title).font(Theme.font(15, .semibold)).foregroundStyle(Theme.fg0).lineLimit(1)
+            Text(song.artistLine).font(Theme.caption).foregroundStyle(Theme.fg2).lineLimit(1)
+        }
+        .frame(width: 150, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { router.open(.person(person.id)) }
     }
 }
 

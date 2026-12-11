@@ -192,8 +192,9 @@ struct OrbitDial: View {
     let active: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !active)) { _ in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !active)) { timeline in
             Canvas { context, size in
+                _ = timeline.date
                 let r = min(size.width, size.height) / 2
                 let c = CGPoint(x: size.width / 2, y: size.height / 2)
                 context.stroke(Path(ellipseIn: CGRect(x: c.x - r + 4, y: c.y - r + 4, width: 2 * r - 8, height: 2 * r - 8)),

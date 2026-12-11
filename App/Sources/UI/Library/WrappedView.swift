@@ -1,51 +1,97 @@
 import SwiftUI
 
-/// Listening numbers for a period, from local plays (synced plays from other devices included).
+/// Listening numbers for a period, from local plays (synced plays from other devices included), by
+/// the rules every hidara app shares (WrappedRules).
 struct WrappedStats {
     var minutes = 0
     var plays = 0
     var phoneMinutes = 0
     var pcMinutes = 0
+    /// Plays read back from YouTube Music's history that aren't counted (counted when `withHistory`)
     var elsewhere = 0
+    var withHistory = false
     var topSongs: [(Song, Int)] = []
     var topArtists: [(String, String?, Int)] = []
+    /// Minutes by hour of the day
     var hours = [Int](repeating: 0, count: 24)
     var streak = 0
+    var uniqueSongs = 0
+    var uniqueArtists = 0
+    var genres: [(id: String, ms: Double)] = []
+    var languages: [(id: String, ms: Double)] = []
+    var taggedMs: Double = 0
+    var loveMs: Double = 0
+    var jamMs: Double = 0
+    var jamPlays = 0
 
     var peakHour: Int? { hours.max().flatMap { m in m > 0 ? hours.firstIndex(of: m) : nil } }
 
     @MainActor
-    static func make(since: Date?) -> WrappedStats {
+    static func make(_ period: WrappedPeriod, history: Bool) -> WrappedStats {
         let library = Library.shared
-        let from = since.map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
+        let tags = SongTags.shared.tags
         let calendar = Calendar.current
-        var all = library.plays.filter { $0.at >= from }
-        // A YouTube Music history play is left out when the same song was played elsewhere that day
-        let days = Set(all.filter { $0.source != "ytmusic" }.map { "\($0.songId)|\(calendar.startOfDay(for: Date(timeIntervalSince1970: Double($0.at) / 1000)))" })
-        all = all.filter { p in
-            p.source != "ytmusic" || !days.contains("\(p.songId)|\(calendar.startOfDay(for: Date(timeIntervalSince1970: Double(p.at) / 1000)))")
-        }
+        let start = WrappedRules.periodStart(period).map { Int64($0.timeIntervalSince1970 * 1000) }
+        // The day before too, for the rule on two devices at once on the first day
+        let rows = start.map { since in library.plays.filter { $0.at >= since - 86_400_000 } } ?? library.plays
+        let since = start ?? Int64.min
+        let kept = history ? WrappedRules.withoutEchoes(rows) : rows.filter { !WrappedRules.fromHistory($0.source) }
         var s = WrappedStats()
-        s.plays = all.count
-        var bySong: [String: Int] = [:]
-        var byArtist: [String: (String?, Int)] = [:]
+        s.withHistory = history
+        s.elsewhere = history ? 0 : rows.filter { WrappedRules.fromHistory($0.source) && !$0.skipped && $0.at >= since }.count
+        let heard = kept.filter { !$0.skipped }
+        let worth = WrappedRules.credited(heard.map { p in
+            (at: p.at, ms: Double(WrappedRules.heardMs(p.ms, library.song(p.songId)?.durationMs)), source: p.source)
+        })
+
+        var total = 0.0, phone = 0.0, pc = 0.0
+        var hours = [Double](repeating: 0, count: 24)
+        var bySong: [String: (plays: Int, ms: Double)] = [:]
+        var byArtist: [String: (id: String?, plays: Int, ms: Double)] = [:]
+        var genres: [String: Double] = [:]
+        var languages: [String: Double] = [:]
         var activeDays = Set<Date>()
-        for p in all {
-            let minutes = Int(p.ms / 60_000)
-            s.minutes += minutes
-            if p.source == "phone" { s.phoneMinutes += minutes } else if p.source == "hidara" { s.pcMinutes += minutes }
-            if p.source == "ytmusic" { s.elsewhere += 1 }
-            bySong[p.songId, default: 0] += 1
+        for (i, p) in heard.enumerated() where p.at >= since {
+            let ms = worth[i]
+            s.plays += 1
+            total += ms
+            switch WrappedRules.deviceOf(p.source) {
+            case "phone": phone += ms
+            case "pc": pc += ms
+            default: break
+            }
+            if p.jam == true {
+                s.jamMs += ms
+                s.jamPlays += 1
+            }
+            if let tag = tags[p.songId] {
+                s.taggedMs += ms
+                if tag.love { s.loveMs += ms }
+                genres[tag.g, default: 0] += ms
+                if !tag.l.isEmpty { languages[tag.l, default: 0] += ms }
+            }
             let date = Date(timeIntervalSince1970: Double(p.at) / 1000)
-            s.hours[calendar.component(.hour, from: date)] += 1
+            hours[calendar.component(.hour, from: date)] += ms
             activeDays.insert(calendar.startOfDay(for: date))
+            let song = bySong[p.songId] ?? (0, 0)
+            bySong[p.songId] = (song.plays + 1, song.ms + ms)
             if let artist = library.song(p.songId)?.artists.first {
-                let current = byArtist[artist.name]
-                byArtist[artist.name] = (current?.0 ?? artist.id, (current?.1 ?? 0) + 1)
+                let a = byArtist[artist.name] ?? (artist.id, 0, 0)
+                byArtist[artist.name] = (a.id ?? artist.id, a.plays + 1, a.ms + ms)
             }
         }
-        s.topSongs = bySong.sorted { $0.value > $1.value }.prefix(10).compactMap { id, n in library.song(id).map { ($0, n) } }
-        s.topArtists = byArtist.sorted { $0.value.1 > $1.value.1 }.prefix(5).map { ($0.key, $0.value.0, $0.value.1) }
+        s.minutes = Int(total / 60_000)
+        s.phoneMinutes = Int(phone / 60_000)
+        s.pcMinutes = Int(pc / 60_000)
+        s.hours = hours.map { Int($0 / 60_000) }
+        s.uniqueSongs = bySong.count
+        s.uniqueArtists = byArtist.count
+        s.topSongs = bySong.sorted { $0.value.plays != $1.value.plays ? $0.value.plays > $1.value.plays : $0.value.ms > $1.value.ms }
+            .prefix(10).compactMap { id, v in library.song(id).map { ($0, v.plays) } }
+        s.topArtists = byArtist.sorted { $0.value.plays != $1.value.plays ? $0.value.plays > $1.value.plays : $0.value.ms > $1.value.ms }
+            .prefix(8).map { ($0.key, $0.value.id, $0.value.plays) }
+        s.genres = genres.map { (id: $0.key, ms: $0.value) }.sorted { $0.ms > $1.ms }
+        s.languages = languages.map { (id: $0.key, ms: $0.value) }.sorted { $0.ms > $1.ms }
         var best = 0, run = 0
         var previous: Date?
         for day in activeDays.sorted() {
@@ -59,44 +105,43 @@ struct WrappedStats {
 }
 
 struct WrappedView: View {
-    enum Period: String, CaseIterable, Identifiable {
-        case month = "This month", year = "This year", all = "All time"
-        var id: String { rawValue }
-        var since: Date? {
-            let cal = Calendar.current
-            switch self {
-            case .month: return cal.date(from: cal.dateComponents([.year, .month], from: Date()))
-            case .year: return cal.date(from: cal.dateComponents([.year], from: Date()))
-            case .all: return nil
-            }
-        }
-    }
-
-    @State private var period: Period = .year
+    @State private var period: WrappedPeriod = .month
+    @State private var history = Social.shared.wrappedHistory
+    /// Counted again once the songs' kinds come back from the server
+    @State private var learned = 0
     @Environment(Router.self) private var router
 
     var body: some View {
-        let w = WrappedStats.make(since: period.since)
+        let w = WrappedStats.make(period, history: history)
+        let _ = learned
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 Picker("Period", selection: $period) {
-                    ForEach(Period.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(WrappedPeriod.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
 
                 if w.plays == 0 {
-                    MessageView(title: "Your year builds up as you listen",
-                                message: "Every song you play here counts. Plays from hidara on your PC join in once both are signed in to the same hidara account.")
+                    MessageView(title: "Your Wrapped builds up as you listen",
+                                message: "Every song you play here counts. Plays from hidara on your PC and phone join in once they're signed in to the same hidara account.")
                         .padding(.horizontal, -Theme.gutter)
+                    historySwitch(w)
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(w.minutes.formatted()).font(Theme.font(64, .heavy)).foregroundStyle(Theme.fg0).minimumScaleFactor(0.5)
                         Text("minutes listened").font(Theme.font(20, .bold)).foregroundStyle(Theme.fg1)
-                        Text("\(w.plays) plays").font(Theme.body).foregroundStyle(Theme.accent)
+                        Text("\(w.plays.formatted()) plays").font(Theme.body).foregroundStyle(Theme.accent)
                         if w.pcMinutes > 0 {
                             Text("\(w.phoneMinutes.formatted()) min on your phone, \(w.pcMinutes.formatted()) min on your PC")
                                 .font(Theme.caption).foregroundStyle(Theme.fg2)
                         }
+                        historySwitch(w).padding(.top, 10)
+                        Text("Every device signed in to your account shows the same Wrapped.")
+                            .font(Theme.caption).foregroundStyle(Theme.fg2).padding(.top, 8)
+                        Button { router.tab = .ranks } label: {
+                            Label("See the leaderboard", systemImage: "trophy.fill").font(Theme.font(15, .semibold))
+                        }
+                        .glassButton(prominent: false).tint(Theme.fg0).padding(.top, 12)
                     }
 
                     if let top = w.topSongs.first {
@@ -109,6 +154,8 @@ struct WrappedView: View {
                             Text("\(n) plays").font(Theme.caption).foregroundStyle(Theme.accent)
                         }
                     }
+
+                    yourSound(w)
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Top songs").font(Theme.headline)
@@ -135,7 +182,7 @@ struct WrappedView: View {
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Top artists").font(Theme.headline)
-                        ForEach(Array(w.topArtists.enumerated()), id: \.offset) { i, a in
+                        ForEach(Array(w.topArtists.prefix(5).enumerated()), id: \.offset) { i, a in
                             Button {
                                 if let id = a.1, id.hasPrefix("UC") { router.open(.artist(id)) }
                             } label: {
@@ -171,6 +218,69 @@ struct WrappedView: View {
         }
         .background(Theme.bg0)
         .navigationTitle("Wrapped")
+        // Songs without a kind yet are asked about, then everything is counted again
+        .task(id: period) {
+            let since = WrappedRules.periodStart(period).map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
+            await SongTags.shared.learn(Library.shared.plays.filter { $0.at >= since })
+            learned += 1
+        }
+    }
+
+    /// YouTube Music's history: counted or not, and friends see the same on the profile.
+    @ViewBuilder
+    private func historySwitch(_ w: WrappedStats) -> some View {
+        if w.elsewhere > 0 || w.withHistory {
+            Toggle(isOn: Binding(get: { history }, set: { on in
+                history = on
+                Social.shared.wrappedHistory = on
+                // Friends see the change now, not tomorrow
+                Task { await Social.shared.publishWrapped(force: true, historyOff: !on) }
+            })) {
+                Text(history
+                     ? "Your YouTube Music history is counted, and friends see it on your profile. Only this phone has it, so your PC and the leaderboard count without it."
+                     : "Count your YouTube Music history too (\(w.elsewhere.formatted()) more plays). Friends see it on your profile. Only this phone has it, so your PC and the leaderboard count without it.")
+                    .font(Theme.caption).foregroundStyle(Theme.fg1)
+            }
+            .tint(Theme.accent)
+        }
+    }
+
+    /// What kind of music: genres as bars, languages, love songs, Jams.
+    @ViewBuilder
+    private func yourSound(_ w: WrappedStats) -> some View {
+        if w.taggedMs > 60_000 || w.jamMs > 0 {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Your sound").font(Theme.headline)
+                ForEach(Array(w.genres.prefix(5).enumerated()), id: \.offset) { _, g in
+                    let share = g.ms / max(w.taggedMs, 1)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(Kinds.genre(g.id)).font(Theme.rowTitle).foregroundStyle(Theme.fg0)
+                            Spacer()
+                            Text("\(Int((share * 100).rounded()))%").font(Theme.font(14, .medium)).monospacedDigit().foregroundStyle(Theme.fg2)
+                        }
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Theme.bg2)
+                                Capsule().fill(Theme.accent).frame(width: max(6, geo.size.width * share))
+                            }
+                        }
+                        .frame(height: 6)
+                    }
+                }
+                if !w.languages.isEmpty {
+                    let parts = w.languages.prefix(6).map { l in "\(Kinds.language(l.id)) \(Int((l.ms / max(w.taggedMs, 1) * 100).rounded()))%" }
+                    Text("In " + parts.joined(separator: ", ")).font(Theme.body).foregroundStyle(Theme.fg1)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if w.loveMs > 60_000 {
+                    Text("\(Int(w.loveMs / 60_000).formatted()) minutes of love songs").font(Theme.body).foregroundStyle(Theme.fg1)
+                }
+                if w.jamPlays > 0 {
+                    Text("\(Int(w.jamMs / 60_000).formatted()) minutes in Jams, \(w.jamPlays) songs with friends").font(Theme.body).foregroundStyle(Theme.fg1)
+                }
+            }
+        }
     }
 
     private func hourLabel(_ h: Int) -> String {

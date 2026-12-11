@@ -513,7 +513,7 @@ final class Player {
     /// The same listen is updated (not counted again) if it goes on afterwards.
     func saveListen() {
         guard let song = current, listenedMs > 5000 else { return }
-        listenId = library.upsertPlay(listenId, song: song, ms: listenedMs, skipped: false)
+        listenId = library.upsertPlay(listenId, song: song, ms: listenedMs, skipped: false, jam: JamDriver.shared.active)
     }
 
     /// Writes the listen that just finished to history (anything over 5 seconds).
@@ -521,7 +521,7 @@ final class Player {
         defer { listenedMs = 0; listenId = nil }
         guard let song = current, listenedMs > 5000 else { return }
         let skipped = !completed && listenedMs < 30_000
-        library.upsertPlay(listenId, song: song, ms: listenedMs, skipped: skipped)
+        library.upsertPlay(listenId, song: song, ms: listenedMs, skipped: skipped, jam: JamDriver.shared.active)
         Scrobbler.shared.scrobble(song, heardMs: listenedMs)
     }
 

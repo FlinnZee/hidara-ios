@@ -253,8 +253,14 @@ struct SweptLine: View {
     var body: some View {
         Group {
             if playing {
-                TimelineView(.animation) { _ in
-                    Canvas { context, size in draw(context, size, at: follower.ms) }
+                // The time is read on each tick and handed to the canvas: a canvas that doesn't use what the
+                // timeline gives it is drawn once and kept, and the line never lit up past its first frame
+                TimelineView(.animation) { timeline in
+                    let t = follower.ms
+                    Canvas { context, size in
+                        _ = timeline.date
+                        draw(context, size, at: t)
+                    }
                 }
             } else {
                 Canvas { context, _ in
@@ -608,7 +614,9 @@ private struct LineRow: View {
         .opacity(alpha)
         .animation(handover, value: distance)
         .animation(handover, value: reading)
-        .keyframeAnimator(initialValue: CGFloat(0), trigger: trigger) { view, lag in
+        // Only the rows near the sung line set off; far ones (off screen) stay still, so a line change
+        // doesn't start an animation on every line of the song
+        .keyframeAnimator(initialValue: CGFloat(0), trigger: abs(distance) <= 6 ? trigger : -1) { view, lag in
             view.offset(y: lag)
         } keyframes: { _ in
             KeyframeTrack {
@@ -627,9 +635,11 @@ private struct BreakDots: View {
     let follower: LyricFollower
 
     var body: some View {
-        TimelineView(.animation(paused: !focused)) { _ in
+        TimelineView(.animation(paused: !focused)) { timeline in
+            let now = follower.ms
             Canvas { context, size in
-                let t = follower.ms
+                _ = timeline.date
+                let t = now
                 let span = max(end - start, 1)
                 let p = min(max(CGFloat(t - start) / CGFloat(span), 0), 1)
                 // Breathing while it waits, folding away in the last moments

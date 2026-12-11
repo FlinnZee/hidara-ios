@@ -1,7 +1,7 @@
 import Observation
 import SwiftUI
 
-enum AppTab: Hashable { case home, explore, search, library, friends }
+enum AppTab: Hashable { case home, explore, search, library, friends, ranks }
 enum NowPlayingMode: Hashable { case cover, lyrics, queue }
 
 /// Where the person is: the tab, each tab's page stack, and Now Playing.
@@ -14,6 +14,7 @@ final class Router {
     var friends: [Route] = []
     var search: [Route] = []
     var library: [Route] = []
+    var ranks: [Route] = []
     var nowPlaying = false
     var mode: NowPlayingMode = .cover
     var soundOpen = false
@@ -30,6 +31,7 @@ final class Router {
         case .friends: path = friends
         case .search: path = search
         case .library: path = library
+        case .ranks: path = ranks
         }
         if case .chat = path.last { return true }
         return path.last == .jam
@@ -44,6 +46,7 @@ final class Router {
         case .friends: friends.append(route)
         case .search: search.append(route)
         case .library: library.append(route)
+        case .ranks: ranks.append(route)
         }
     }
 }

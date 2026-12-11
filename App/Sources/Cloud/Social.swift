@@ -9,6 +9,10 @@ struct Person: Hashable, Identifiable, Codable {
     var handle: String?
     var av: Int
     var badge: String?
+    /// In the community for three months or more (shown as "OG"). Optional, so people saved by older
+    /// versions (in chats kept on the phone) still read; those are looked up in `OldMembers`.
+    var og: Bool? = nil
+    var isOld: Bool { og ?? OldMembers.has(id) }
 
     var avatarURL: String? { av > 0 ? "\(CloudAPI.base)/v1/avatar/\(id)?v=\(av)" : nil }
     var isHidara: Bool { id == "hidara" }
@@ -20,6 +24,8 @@ struct Person: Hashable, Identifiable, Codable {
     init?(_ j: JSON) {
         guard let id = j.at("id").str else { return nil }
         self.init(id: id, name: j.at("name").str ?? "Someone", handle: j.at("handle").str, av: j.at("av").int ?? 0, badge: j.at("badge").str)
+        og = j.at("og").bool ?? false
+        OldMembers.note(id, og)
     }
 }
 
@@ -141,6 +147,28 @@ struct WrappedShare {
     var topArtists: [String]
     var topHour: Int?
     var streak: Int
+    /// Counted with the person's YouTube Music history
+    var history = false
+}
+
+/// Old members seen in what the server sent, for chat kept on this phone from before it said so.
+enum OldMembers {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var ids: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "social.og") ?? [])
+
+    static func note(_ id: String, _ og: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard og != ids.contains(id) else { return }
+        if og { ids.insert(id) } else { ids.remove(id) }
+        UserDefaults.standard.set(Array(ids), forKey: "social.og")
+    }
+
+    static func has(_ id: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return ids.contains(id)
+    }
 }
 
 struct PublicProfile {
@@ -155,6 +183,10 @@ struct PublicProfile {
     var recent: [(Song, Int64)]?
     var lastActive: Int64?
     var wrapped: WrappedShare?
+    /// Places in the first ten of the leaderboards
+    var ranks: [BoardRank] = []
+    /// Looking at your own profile as "friend" or "anyone" sees it
+    var preview: String?
 }
 
 /// Which messages notify, and how much they show.
@@ -331,8 +363,8 @@ final class Social {
         return (try? await call("GET", "/v1/users?q=" + Self.encode(q)))?.at("users").arr.compactMap(Person.init) ?? []
     }
 
-    func profile(_ id: String) async throws -> PublicProfile {
-        let p = try await call("GET", "/v1/users/\(id)").at("profile")
+    func profile(_ id: String, asSeenBy: String? = nil) async throws -> PublicProfile {
+        let p = try await call("GET", "/v1/users/\(id)" + (asSeenBy.map { "?as=" + $0 } ?? "")).at("profile")
         guard let person = Person(p) else { throw CloudError(message: "That profile couldn't be read.", status: 0) }
         let recent: [(Song, Int64)]? = p.at("recent").isArray ? p.at("recent").arr.compactMap { r in
             Cloud.shared.songFrom(r.at("song")).map { ($0, r.at("at").int64 ?? 0) }
@@ -341,10 +373,26 @@ final class Social {
         let wrapped = w.exists ? WrappedShare(
             period: w.at("period").str ?? "", minutes: w.at("minutes").int ?? 0, plays: w.at("plays").int ?? 0,
             topSongs: w.at("topSongs").arr.map { (title: $0.at("title").str ?? "", artist: $0.at("artist").str ?? "", thumb: $0.at("thumb").str) },
-            topArtists: w.at("topArtists").arr.compactMap { $0.at("name").str }, topHour: w.at("topHour").int, streak: w.at("streak").int ?? 0) : nil
+            topArtists: w.at("topArtists").arr.compactMap { $0.at("name").str }, topHour: w.at("topHour").int, streak: w.at("streak").int ?? 0,
+            history: w.at("history").bool ?? false) : nil
+        let ranks: [BoardRank] = p.at("ranks").arr.compactMap { r in
+            guard let period = r.at("period").str, let rank = r.at("rank").int else { return nil }
+            return BoardRank(period: period, cat: r.at("cat").str ?? "all", rank: rank)
+        }
         return PublicProfile(person: person, bio: p.at("bio").str ?? "", joined: p.at("joined").int64 ?? 0, friends: p.at("friends").int ?? 0,
                              relation: p.at("relation").str ?? "none", community: p.at("community").bool ?? false,
-                             recent: recent, lastActive: p.at("lastActive").int64, wrapped: wrapped)
+                             recent: recent, lastActive: p.at("lastActive").int64, wrapped: wrapped, ranks: ranks, preview: p.at("preview").str)
+    }
+
+    // MARK: Leaderboards
+
+    /// A leaderboard: `period` "day", "week" or "all", `cat` one of `BoardCats`.
+    func boards(period: String, cat: String) async throws -> Boards {
+        Boards(try await call("GET", "/v1/boards?period=\(period)&cat=\(cat)"), period: period, cat: cat)
+    }
+
+    func setBoardVisibility(_ on: Bool) async throws {
+        try await Cloud.shared.update(boardVis: on)
     }
 
     func addFriend(_ id: String) async throws { _ = try await call("POST", "/v1/friends/\(id)"); _ = try? await refreshFriends() }
@@ -805,12 +853,30 @@ final class Social {
 
     // MARK: Wrapped on the profile
 
-    /// This year's Wrapped, for the profile (friends see it unless the person hides it). At most once a day.
-    func publishWrapped(force: Bool = false) async {
+    /// Whether this phone counts its YouTube Music history in Wrapped (and on the profile friends see).
+    var wrappedHistory: Bool {
+        get { defaults.bool(forKey: "wrappedHistory") }
+        set { defaults.set(newValue, forKey: "wrappedHistory") }
+    }
+
+    /// This year's Wrapped, for the profile (friends see it unless the person hides it). At most once a
+    /// day. With `wrappedHistory` on, the one with this phone's YouTube Music history goes too (friends
+    /// see that one); `historyOff` takes it away again. A device without that history leaves it as it is.
+    func publishWrapped(force: Bool = false, historyOff: Bool = false) async {
         if !force, Date().timeIntervalSince1970 - defaults.double(forKey: "social.wrappedAt") < 20 * 3600 { return }
+        guard var body = Self.share(WrappedStats.make(.year, history: false)) else { return }
+        if wrappedHistory, let full = Self.share(WrappedStats.make(.year, history: true)) {
+            body["withHistory"] = full
+        } else if historyOff {
+            body["withHistory"] = NSNull()
+        }
+        if (try? await call("PUT", "/v1/me/wrapped", body)) != nil { defaults.set(Date().timeIntervalSince1970, forKey: "social.wrappedAt") }
+    }
+
+    /// This year's Wrapped in the small shape friends see; nil with nothing played yet.
+    private static func share(_ w: WrappedStats) -> JSONObject? {
         let year = Calendar.current.component(.year, from: Date())
-        let w = WrappedStats.make(since: Calendar.current.date(from: DateComponents(year: year)))
-        guard w.plays > 0 else { return }
+        guard w.plays > 0 else { return nil }
         var body: JSONObject = [
             "period": String(year), "minutes": w.minutes, "plays": w.plays, "songs": w.topSongs.count, "streak": w.streak,
             "topSongs": w.topSongs.prefix(5).map { entry -> JSONObject in
@@ -821,7 +887,7 @@ final class Social {
             "topArtists": w.topArtists.prefix(5).map { ["name": $0.0] as JSONObject },
         ]
         if let peak = w.peakHour { body["topHour"] = peak }
-        if (try? await call("PUT", "/v1/me/wrapped", body)) != nil { defaults.set(Date().timeIntervalSince1970, forKey: "social.wrappedAt") }
+        return body
     }
 
     // MARK: Presence

@@ -12,6 +12,8 @@ struct PersonView: View {
     @State private var reporting = false
     @State private var blocking = false
     @State private var unfriending = false
+    /// Your own profile as "friend" or "anyone" sees it; nil for your own view
+    @State private var previewAs: String?
 
     var body: some View {
         ScrollView {
@@ -28,9 +30,9 @@ struct PersonView: View {
         .background(Theme.bg0)
         .navigationTitle(profile?.person.handle.map { "@" + $0 } ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: version) {
+        .task(id: "\(version)|\(previewAs ?? "")") {
             do {
-                profile = try await Social.shared.profile(id)
+                profile = try await Social.shared.profile(id, asSeenBy: previewAs)
                 problem = nil
             } catch {
                 if profile == nil { problem = error.localizedDescription }
@@ -61,6 +63,8 @@ struct PersonView: View {
     /// The friends list knows about a request or an accept before the profile is fetched again.
     private func standing(_ profile: PublicProfile) -> String {
         let social = Social.shared
+        // Looking at yourself as someone else would
+        if let preview = profile.preview { return preview == "friend" ? "friends" : "none" }
         if profile.relation == "me" { return "me" }
         if !social.friendsLoaded { return profile.relation }
         if social.friends.contains(where: { $0.person.id == id }) { return "friends" }
@@ -75,7 +79,9 @@ struct PersonView: View {
         let relation = standing(profile)
         let playing = live?.online == true ? live?.song : nil
         header(profile, online: live?.online == true)
-        actions(profile, relation).padding(.bottom, 24)
+        if profile.relation == "me" || profile.preview != nil { previewPicker.padding(.bottom, 18) }
+        if profile.preview == nil { actions(profile, relation).padding(.bottom, 24) }
+        if !profile.ranks.isEmpty { rankChips(profile.ranks).padding(.bottom, 22) }
         if let song = playing { nowCard(song, playing: live?.playing == true).padding(.bottom, 22) }
         if relation == "friends" || relation == "me" {
             let recent = profile.recent
@@ -98,7 +104,7 @@ struct PersonView: View {
             }
         }
         if let wrapped = profile.wrapped { WrappedCard(wrapped: wrapped).padding(.bottom, 22) }
-        if relation != "me" {
+        if relation != "me" && profile.preview == nil {
             SocialGroup {
                 SocialRow(title: "Report", icon: "flag.fill", iconColor: Color(hex: 0xFF9F0A), onTap: { reporting = true })
                 SocialRow(title: "Block", icon: "nosign", iconColor: Theme.danger, titleColor: Theme.danger, divider: false, onTap: { blocking = true })
@@ -119,6 +125,7 @@ struct PersonView: View {
             HStack(spacing: 8) {
                 Text(person.name).font(Theme.font(26, .bold)).foregroundStyle(Theme.fg0).multilineTextAlignment(.center)
                 if let badge = person.badge { BadgeMark(badge: badge) }
+                if person.isOld { OgMark() }
             }
             .padding(.top, 12)
             if let handle = person.handle { Text("@" + handle).font(Theme.body).foregroundStyle(Theme.fg2) }
@@ -176,6 +183,42 @@ struct PersonView: View {
         }
     }
 
+    /// You, or you as a friend or anyone else sees you.
+    private var previewPicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Seen by", selection: $previewAs) {
+                Text("You").tag(String?.none)
+                Text("A friend").tag(String?.some("friend"))
+                Text("Anyone").tag(String?.some("anyone"))
+            }
+            .pickerStyle(.segmented)
+            if previewAs != nil {
+                Text(previewAs == "friend" ? "This is how your profile looks to a friend." : "This is how your profile looks to someone who isn't your friend.")
+                    .font(Theme.caption).foregroundStyle(Theme.fg2)
+            }
+        }
+        .padding(.horizontal, Theme.gutter)
+    }
+
+    /// Places in the first ten of the leaderboards.
+    private func rankChips(_ ranks: [BoardRank]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(ranks, id: \.self) { r in
+                    HStack(spacing: 6) {
+                        Image(systemName: "trophy.fill").font(.system(size: 12)).foregroundStyle(medal(r.rank) ?? Theme.accent)
+                        Text("#\(r.rank) \(BoardCats.label(r.cat)), \(r.period == "week" ? "this week" : "all time")")
+                            .font(Theme.font(13, .semibold)).foregroundStyle(Theme.fg0)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Theme.bg1, in: Capsule())
+                    .onTapGesture { router.tab = .ranks }
+                }
+            }
+            .padding(.horizontal, Theme.gutter)
+        }
+    }
+
     private func act(_ work: @escaping () async throws -> Void) {
         Task {
             do {
@@ -196,7 +239,7 @@ struct WrappedCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Wrapped " + wrapped.period).font(Theme.font(14, .semibold)).foregroundStyle(.white.opacity(0.85))
             Text(wrapped.minutes.formatted()).font(Theme.font(44, .heavy)).foregroundStyle(.white).padding(.top, 6)
-            Text("minutes listened").font(Theme.caption).foregroundStyle(.white.opacity(0.8))
+            Text(wrapped.history ? "minutes listened, with YouTube Music history" : "minutes listened").font(Theme.caption).foregroundStyle(.white.opacity(0.8))
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Top songs").font(Theme.label).foregroundStyle(.white.opacity(0.75))

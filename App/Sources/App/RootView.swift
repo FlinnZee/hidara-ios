@@ -17,6 +17,10 @@ struct RootView: View {
                 NavigationStack(path: $router.friends) { FriendsView().withRoutes() }
             }
             .badge(Social.shared.totalUnread)
+            // The leaderboard in its own place, not inside Friends
+            Tab("Ranks", systemImage: "trophy.fill", value: AppTab.ranks) {
+                NavigationStack(path: $router.ranks) { BoardsView().withRoutes() }
+            }
             Tab("Library", systemImage: "square.stack.fill", value: AppTab.library) {
                 NavigationStack(path: $router.library) { LibraryView().withRoutes() }
             }
@@ -33,6 +37,7 @@ struct RootView: View {
         }
         .modifier(NoticeBanner())
         .modifier(MilestoneCelebration())
+        .modifier(RankCelebration())
         .environment(router)
         .preferredColorScheme(.dark)
         .onChange(of: phase) { _, now in

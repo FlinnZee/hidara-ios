@@ -1,5 +1,41 @@
 [
   {
+    "version": "0.3.0",
+    "date": "2026-12-11",
+    "items": [
+      {
+        "kind": "new",
+        "title": "Leaderboards",
+        "text": "Who listened the most in hidara in the last 24 hours, this week and of all time, on the main board and on English, Sinhala, hip-hop, love songs, after midnight and Jams. The first three stand on a podium, and reaching it brings a surprise."
+      },
+      {
+        "kind": "better",
+        "title": "Wrapped is the same everywhere",
+        "text": "Your iPhone now counts Wrapped by the same rules as hidara on your PC and phone, with this week, your genres and languages, love songs and time in Jams. Two devices playing at once count once."
+      },
+      {
+        "kind": "new",
+        "title": "See your profile as others do",
+        "text": "On your own profile, switch to how a friend or anyone else sees it. Your places on the leaderboards show there too."
+      },
+      {
+        "kind": "fixed",
+        "title": "Sound effects come back on",
+        "text": "Turning sound effects off no longer greys out the switch. Change any effect and they come back on."
+      },
+      {
+        "kind": "fixed",
+        "title": "Chats and Friends answer every touch",
+        "text": "Scrolling and tapping in a chat no longer gets stuck, and the community card stays where your finger expects it."
+      },
+      {
+        "kind": "new",
+        "title": "An OG tag for old members",
+        "text": "Three months after joining the community, people get an OG tag next to their name in chat and on their profile."
+      }
+    ]
+  },
+  {
     "version": "0.2.0",
     "date": "2026-12-10",
     "items": [

@@ -26,6 +26,9 @@ enum DemoRoute {
                 router.tab = .explore
             case "teaser":
                 router.tab = .friends
+            case "ranks":
+                Samples.start()
+                router.tab = .ranks
             case "friends", "chat", "channel", "announce", "community", "person", "jam", "jamhost", "jams", "milestone":
                 Samples.start(celebrate: screen == "milestone")
                 router.tab = .friends

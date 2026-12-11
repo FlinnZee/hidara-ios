@@ -151,6 +151,8 @@ enum Samples {
                         more: ["kind": "image", "attach": ["images": [["key": "media/sample", "w": 1600, "h": 900] as JSONObject]] as JSONObject,
                                "reactions": ["u-maya": "❤️", "u-leo": "❤️", "u-sana": "👍"] as JSONObject]),
             ], "more": false] as JSONObject)
+        case "/v1/boards":
+            return JSON(boards(now))
         case "/v1/users/u-maya":
             return JSON(["profile": [
                 "id": "u-maya", "name": "Maya", "handle": "maya.k", "av": 0, "bio": "Night drives and long albums.",
@@ -165,6 +167,31 @@ enum Samples {
         default:
             return JSON([:] as JSONObject)
         }
+    }
+
+    /// A week's main board: Maya first, you sixth, a long list under the podium.
+    private static func boards(_ now: Int64) -> JSONObject {
+        var people: [(JSONObject, Int)] = [(maya, 9_348), (leo, 8_711), (sana, 6_570), (ravi, 4_010)]
+        let names = ["Nethmi", "Kavindu", "Dilini", "Isuru", "Tharu", "Sahan", "Ishara", "Nadee", "Pasan", "Hiru", "Chamod", "Yasas"]
+        for (i, name) in names.enumerated() {
+            people.append((["id": "u-\(i)", "name": name, "handle": name.lowercased(), "av": 0, "og": i % 4 == 0] as JSONObject, 3_200 - i * 190))
+        }
+        people.insert((me, 3_150), at: 5)
+        let top: [JSONObject] = people.enumerated().map { i, p in
+            var row = p.0
+            row["rank"] = i + 1
+            row["ms"] = NSNumber(value: Int64(p.1) * minute)
+            return row
+        }
+        return [
+            "period": "week", "cat": "all", "total": 2_255,
+            "season": ["week": 2_919, "startsAt": NSNumber(value: now - 3 * day), "endsAt": NSNumber(value: now + 2 * day + 9 * 3_600_000)] as JSONObject,
+            "top": top,
+            "me": ["listed": true, "rank": 6, "ms": NSNumber(value: Int64(3_150) * minute), "toNext": NSNumber(value: Int64(51) * minute),
+                   "toPodium": NSNumber(value: Int64(3_421) * minute)] as JSONObject,
+            "mine": ["all": ["rank": 6], "en": ["rank": 3], "si": ["rank": 12], "love": ["rank": 2]] as JSONObject,
+            "last": [] as [JSONObject],
+        ]
     }
 
     private static func friend(_ person: JSONObject, _ last: JSONObject?, _ active: Int64) -> JSONObject {
