@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.4.1",
+    "date": "2026-12-11",
+    "items": [
+      {
+        "kind": "fixed",
+        "title": "No more silent endings",
+        "text": "Some songs showed twice their length and went on in silence after they ended. Every song now ends at its real length and the next one starts."
+      },
+      {
+        "kind": "fixed",
+        "title": "The song you picked, every time",
+        "text": "When a song plays from hidara's backup source, it is now always that song, never another one with the same name, a cover or a different version."
+      },
+      {
+        "kind": "fixed",
+        "title": "Smoother music videos",
+        "text": "A video now loads while the song plays and shows only once it can play smoothly. If it fails or keeps stopping, the song carries on with its own sound."
+      },
+      {
+        "kind": "new",
+        "title": "Links for roles",
+        "text": "Helpers, Artists, Mods and Leaders can now send links in chats, and they open with a tap. Helpers can also mute someone for an hour."
+      }
+    ]
+  },
+  {
     "version": "0.4.0",
     "date": "2026-12-11",
     "items": [
