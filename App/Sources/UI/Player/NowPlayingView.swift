@@ -167,7 +167,13 @@ struct NowPlayingView: View {
     private func hero(_ song: Song, width: CGFloat, shade: CGFloat) -> some View {
         let player = Player.shared
         return Artwork(url: song.thumbnail.map { Parse.upscale($0, size: 1200) }, cornerRadius: 0)
-            .overlay { if let motion { LoopingVideo(url: motion, playing: player.isPlaying) } }
+            .overlay {
+                if player.showingVideo {
+                    VideoLayerView(player: player.videoPlayer)
+                } else if let motion {
+                    LoopingVideo(url: motion, playing: player.isPlaying)
+                }
+            }
             .overlay(alignment: .top) {
                 // Shade over its top for the status bar and the grabber to read on
                 LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .black.opacity(0.2), location: 0.55),
@@ -406,6 +412,13 @@ struct NowPlayingView: View {
                     touched += 1
                 }
                 RoutePicker().frame(width: 40, height: 40)
+                if player.showingVideo || !MusicVideos.shared.on {
+                    PlayerToggle(icon: "film", on: player.showingVideo) {
+                        MusicVideos.shared.on.toggle()
+                        player.videoModeChanged()
+                        touched += 1
+                    }
+                }
                 PlayerToggle(icon: "list.bullet", on: router.mode == .queue) { show(.queue) }
             }
             .padding(.horizontal, 10).padding(.vertical, 5)

@@ -17,6 +17,10 @@ final class Player {
     private(set) var isLoading = false
     private(set) var duration: Double = 0
     private(set) var via: String?
+    /// Playing the song's music video (picture and sound together) right now
+    var showingVideo: Bool { via == "video" }
+    /// For the picture's layer
+    var videoPlayer: AVPlayer { player }
     private(set) var kbps = 0
     /// Sleep timer: pause at this time, or when the current song ends.
     var sleepAt: Date?
@@ -356,7 +360,38 @@ final class Player {
         }
     }
 
-    private func start(_ stream: ResolvedStream, song: Song, autoplay: Bool, from startAt: Double = 0) {
+    /// The music video for the song just started, when video mode is on and allows it: played in the
+    /// song's place, from the same moment. Never in a Jam, during a crossfade, or for files and downloads.
+    private func considerVideo(_ song: Song) {
+        let videos = MusicVideos.shared
+        guard videos.allowed, !JamDriver.shared.active, outgoing == nil, !song.id.hasPrefix(LocalMusic.prefix),
+              Downloads.shared.localURL(song.id) == nil else { return }
+        Task { [weak self] in
+            guard let videoId = await videos.videoId(for: song.id),
+                  let stream = try? await StreamResolver.shared.video(videoId) else { return }
+            guard let self, self.current?.id == song.id, !self.showingVideo, MusicVideos.shared.allowed, self.outgoing == nil else { return }
+            self.start(stream, song: song, autoplay: self.isPlaying, from: self.positionNow, swap: true)
+        }
+    }
+
+    /// Video mode switched: the video in, or the song's own sound back, from the same moment.
+    func videoModeChanged() {
+        guard let song = current else { return }
+        if MusicVideos.shared.allowed {
+            if !showingVideo { considerVideo(song) }
+            return
+        }
+        guard showingVideo else { return }
+        let at = positionNow
+        Task { [weak self] in
+            guard let stream = try? await StreamResolver.shared.resolve(song) else { return }
+            guard let self, self.current?.id == song.id else { return }
+            self.start(stream, song: song, autoplay: self.isPlaying, from: at, swap: true)
+        }
+    }
+
+    /// `swap`: the same song from another source (its video, or back): nothing is announced again.
+    private func start(_ stream: ResolvedStream, song: Song, autoplay: Bool, from startAt: Double = 0, swap: Bool = false) {
         let asset = stream.url.isFileURL ? AVURLAsset(url: stream.url)
             : AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": stream.headers])
         let item = AVPlayerItem(asset: asset)
@@ -405,8 +440,13 @@ final class Player {
         }
         isPlaying = autoplay
         updateNowPlaying()
+        if swap {
+            jumps += 1
+            return
+        }
         preloadNext()
         if fadeInNext { fadeInNext = false; runCrossfade(over: fadeSeconds ?? AppSettings.shared.crossfade); fadeSeconds = nil }
+        considerVideo(song)
         saveQueue()
         Scrobbler.shared.nowPlaying(song)
         Social.shared.nowPlaying(song, playing: autoplay)

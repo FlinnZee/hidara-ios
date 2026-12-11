@@ -149,6 +149,14 @@ private struct PlaybackSection: View {
                 Text("Normal").tag("normal")
                 Text("Data saver").tag("low")
             }
+            Picker("Music videos", selection: Binding(get: { MusicVideos.shared.setting }, set: { value in
+                MusicVideos.shared.setting = value
+                Player.shared.videoModeChanged()
+            })) {
+                Text("Off").tag("off")
+                Text("On Wi-Fi").tag("wifi")
+                Text("Always").tag("always")
+            }
             Button { showSound = true } label: {
                 HStack {
                     Text("Sound effects").foregroundStyle(Theme.fg0)

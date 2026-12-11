@@ -209,6 +209,46 @@ actor StreamResolver {
             via: c.name.lowercased())
     }
 
+    /// A music video with its picture and sound together, for video mode (MusicVideos.swift): YouTube's
+    /// HLS stream when a client gives one, else the 360p MP4 with sound.
+    func video(_ videoId: String) async throws -> ResolvedStream {
+        var last: Error?
+        for c in routes() {
+            do {
+                let visitorData = await visitorId()
+                var client: JSONObject = ["clientName": c.name, "clientVersion": c.version, "hl": "en", "gl": "US"]
+                if let visitorData { client["visitorData"] = visitorData }
+                c.extra.forEach { client[$0] = $1 }
+                let body: JSONObject = ["context": ["client": client], "videoId": videoId, "contentCheckOk": true, "racyCheckOk": true]
+                var headers = ["X-YouTube-Client-Name": String(c.id), "X-YouTube-Client-Version": c.version,
+                               "Origin": "https://www.youtube.com", "User-Agent": c.userAgent]
+                if let visitorData { headers["X-Goog-Visitor-Id"] = visitorData }
+                let (data, status) = try await HTTP.post(URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")!, body: body, headers: headers)
+                guard (200..<300).contains(status) else { throw StreamError.unavailable("\(c.name) answered \(status)") }
+                let response = JSON.parse(data)
+                guard response.at("playabilityStatus", "status").str == "OK" else { throw StreamError.unavailable("\(c.name): not playable") }
+                let streaming = response.at("streamingData")
+                let duration = (response.at("videoDetails", "lengthSeconds").int64 ?? 0) * 1000
+                if let hls = streaming.at("hlsManifestUrl").str, let url = URL(string: hls) {
+                    trace("video \(videoId) via \(c.name.lowercased()) hls")
+                    return ResolvedStream(videoId: videoId, url: url, mimeType: "application/x-mpegURL", kbps: 0,
+                                          expiresAt: Date().addingTimeInterval(5 * 3600), durationMs: duration,
+                                          headers: ["User-Agent": c.userAgent], via: "video")
+                }
+                if let muxed = streaming.at("formats").arr.first(where: { $0.at("itag").int == 18 }), let text = muxed.at("url").str, let url = URL(string: text) {
+                    trace("video \(videoId) via \(c.name.lowercased()) 360p")
+                    return ResolvedStream(videoId: videoId, url: url, mimeType: "video/mp4", kbps: 0,
+                                          expiresAt: Date().addingTimeInterval(5 * 3600), durationMs: duration,
+                                          headers: ["User-Agent": c.userAgent], via: "video")
+                }
+                throw StreamError.unavailable("\(c.name): no video stream")
+            } catch {
+                last = error
+            }
+        }
+        throw last ?? StreamError.unavailable("No video stream")
+    }
+
     /// A candidate must serve bytes the way AVPlayer asks for them (an open-ended range, from past the
     /// first megabyte) before it's trusted. Only the answer's status is read; the body is dropped.
     private func probe(_ stream: ResolvedStream) async throws {
