@@ -521,10 +521,7 @@ private struct MessageRow: View {
 
     @Environment(Router.self) private var router
     @State private var pull: CGFloat = 0
-    @State private var decided = false
-    @State private var swiping = false
     @State private var armed = false
-    @GestureState private var touching = false
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
@@ -561,13 +558,7 @@ private struct MessageRow: View {
         .background(Theme.accent.opacity(flashing ? 0.18 : 0), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .animation(.easeOut(duration: 0.4), value: flashing)
         .contentShape(Rectangle())
-        .simultaneousGesture(swipe, including: canReply ? .all : .subviews)
-        .onChange(of: touching) { _, on in
-            guard !on else { return }
-            decided = false
-            swiping = false
-            if pull != 0 { withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { pull = 0 } }
-        }
+        .gesture(ReplySwipe(enabled: canReply, onChange: follow, onEnd: letGo))
     }
 
     /// The reply arrow shows as the message is pulled.
@@ -583,30 +574,18 @@ private struct MessageRow: View {
     }
 
     /// Pull a message to the right to reply, like the other chat apps: it follows the finger and a reply arrow shows.
-    private var swipe: some Gesture {
-        DragGesture(minimumDistance: 14, coordinateSpace: .global)
-            .updating($touching) { _, on, _ in on = true }
-            .onChanged { value in
-                let across = value.translation.width
-                let down = value.translation.height
-                if !decided {
-                    decided = true
-                    armed = false
-                    // Mostly sideways and to the right is a reply; anything else is the list being scrolled,
-                    // and a pull from the screen's edge is the way back
-                    swiping = value.startLocation.x > 28 && across > 0 && across > abs(down) * 1.4
-                }
-                guard swiping else { return }
-                let far = max(0, across - 14)
-                pull = min(far > swipeReply ? swipeReply + (far - swipeReply) * 0.35 : far, swipeReply * 1.5)
-                let ready = pull >= swipeReply
-                if ready && !armed { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
-                armed = ready
-            }
-            .onEnded { _ in
-                if armed { onReply() }
-                armed = false
-            }
+    private func follow(_ across: CGFloat) {
+        let far = max(0, across)
+        pull = min(far > swipeReply ? swipeReply + (far - swipeReply) * 0.35 : far, swipeReply * 1.5)
+        let ready = pull >= swipeReply
+        if ready && !armed { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+        armed = ready
+    }
+
+    private func letGo(_ done: Bool) {
+        if done && armed { onReply() }
+        armed = false
+        if pull != 0 { withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { pull = 0 } }
     }
 
     private var bubbleColor: Color {
@@ -1323,5 +1302,52 @@ private struct ReplyBar: View {
         .background(Theme.bg1)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .padding(.leading, 12).padding(.trailing, 8).padding(.top, 6)
+    }
+}
+
+/// Pulling a message to the right to reply, done by UIKit. It only begins when the finger is
+/// clearly going right and didn't start at the screen's edge (that's the way back), so scrolling
+/// the chat, taps on bubbles and holding one for its menu are never held up by it. A SwiftUI drag
+/// on every row fought the list's own scrolling and sometimes swallowed touches.
+private struct ReplySwipe: UIGestureRecognizerRepresentable {
+    let enabled: Bool
+    /// How far right the finger has gone
+    let onChange: (CGFloat) -> Void
+    /// Let go (true), or taken over by something else (false)
+    let onEnd: (Bool) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        recognizer.isEnabled = enabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        case .began, .changed: onChange(recognizer.translation(in: recognizer.view).x)
+        case .ended: onEnd(true)
+        case .cancelled, .failed: onEnd(false)
+        default: break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: nil)
+            let startX = pan.location(in: nil).x - pan.translation(in: nil).x
+            return startX > 28 && velocity.x > 0 && velocity.x > abs(velocity.y) * 1.4
+        }
+
+        // The list may keep its own pan alongside (it moves no further sideways)
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }

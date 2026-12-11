@@ -11,6 +11,8 @@ final class AppSettings {
     var fx: FxSettings {
         didSet {
             save(fx, "fx")
+            // Adjusting an effect while they're off means wanting to hear it
+            if !fxOn && fx != oldValue && fx != .flat { fxOn = true }
             pushFx()
         }
     }

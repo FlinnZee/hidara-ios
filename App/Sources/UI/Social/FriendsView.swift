@@ -183,6 +183,9 @@ private struct FriendsHome: View {
         let chats = Array(social.privateChats.prefix(8))
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                // The community first and always in the same place: what loads below it (requests, who's
+                // listening, "Connecting…") must never move it from under a finger
+                CommunityCard().padding(.bottom, 22)
                 if !social.online {
                     Text("Connecting…").font(Theme.label).foregroundStyle(Theme.fg2).padding(.horizontal, Theme.gutter).padding(.bottom, 8)
                 }
@@ -207,8 +210,6 @@ private struct FriendsHome: View {
                     }
                     .padding(.bottom, 22)
                 }
-                // The community first, then the Jams below it
-                CommunityCard().padding(.bottom, 22)
                 JamShelf()
                 if !chats.isEmpty {
                     SocialGroup(header: "Chats") {

@@ -74,12 +74,14 @@ enum DemoRoute {
                     try? await Task.sleep(for: .seconds(9))
                     Player.shared.seek(to: 82)
                 }
-            case "sound", "eightd":
+            case "sound", "eightd", "soundoff":
                 guard let song = await demoSong() else { return }
                 if screen == "eightd" { AppSettings.shared.fx = FxPreset.eightD.settings }
+                // Effects switched off: the switch must still be there to turn them back on
+                if screen == "soundoff" { AppSettings.shared.fxOn = false }
                 Player.shared.play([song])
                 router.nowPlaying = true
-                if screen == "sound" {
+                if screen == "sound" || screen == "soundoff" {
                     try? await Task.sleep(for: .seconds(2))
                     router.soundOpen = true
                 }

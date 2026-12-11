@@ -17,33 +17,40 @@ struct SoundView: View {
                             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                             .background(Theme.bg2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
+                    // Always usable: the switch must never sit inside what it switches off
                     Toggle(isOn: $settings.fxOn) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Sound effects").font(Theme.font(17, .semibold))
-                            Text("Your settings stay when this is off.").font(Theme.caption).foregroundStyle(Theme.fg2)
+                            Text(settings.fxOn ? "Your settings stay when this is off." : "Off. Change anything below to turn them back on.")
+                                .font(Theme.caption).foregroundStyle(Theme.fg2)
                         }
                     }
                     .tint(Theme.accent)
 
-                    presets
-                    equalizer
-                    group("Tone") {
-                        slider("Bass", value: $settings.fx.bass, range: 0...15, format: { "+\(Int($0)) dB" })
-                        slider("Reverb", value: $settings.fx.reverb, range: 0...1, format: percent)
-                        slider("Drive", value: $settings.fx.drive, range: 0...1, format: percent)
+                    // Still adjustable while off: changing one turns the effects back on (AppSettings.fx)
+                    VStack(alignment: .leading, spacing: 26) {
+                        presets
+                        equalizer
+                        group("Tone") {
+                            slider("Bass", value: $settings.fx.bass, range: 0...15, format: { "+\(Int($0)) dB" })
+                            slider("Reverb", value: $settings.fx.reverb, range: 0...1, format: percent)
+                            slider("Drive", value: $settings.fx.drive, range: 0...1, format: percent)
+                        }
+                        group("Speed") {
+                            slider("Slowed or sped up (pitch follows)", value: $settings.fx.rate, range: 0.5...1.5, step: 0.01,
+                                   format: { String(format: "%.2f×", $0) }, onEnd: { Player.shared.applyRate() })
+                            slider("Tempo (pitch kept)", value: $settings.fx.speed, range: 0.5...2, step: 0.05,
+                                   format: { String(format: "%.2f×", $0) }, onEnd: { Player.shared.applyRate() })
+                        }
+                        orbit
                     }
-                    group("Speed") {
-                        slider("Slowed or sped up (pitch follows)", value: $settings.fx.rate, range: 0.5...1.5, step: 0.01,
-                               format: { String(format: "%.2f×", $0) }, onEnd: { Player.shared.applyRate() })
-                        slider("Tempo (pitch kept)", value: $settings.fx.speed, range: 0.5...2, step: 0.05,
-                               format: { String(format: "%.2f×", $0) }, onEnd: { Player.shared.applyRate() })
-                    }
-                    orbit
+                    .opacity(settings.fxOn ? 1 : 0.55)
+                    .animation(.easeOut(duration: 0.2), value: settings.fxOn)
                 }
                 .padding(Theme.gutter)
-                .disabled(!settings.fxOn)
-                .opacity(settings.fxOn ? 1 : 0.5)
             }
+            // Speed comes back or goes with the switch, not only after moving a slider
+            .onChange(of: settings.fxOn) { Player.shared.applyRate() }
             .background(Theme.bg1)
             .navigationTitle("Sound")
             .navigationBarTitleDisplayMode(.inline)
