@@ -367,8 +367,12 @@ final class Player {
         guard videos.allowed, !JamDriver.shared.active, outgoing == nil, !song.id.hasPrefix(LocalMusic.prefix),
               Downloads.shared.localURL(song.id) == nil else { return }
         Task { [weak self] in
-            guard let videoId = await videos.videoId(for: song.id),
-                  let stream = try? await StreamResolver.shared.video(videoId) else { return }
+            guard let videoId = await videos.videoId(for: song.id) else { trace("no music video for \(song.id)"); return }
+            let stream: ResolvedStream
+            do { stream = try await StreamResolver.shared.video(videoId) } catch {
+                trace("music video \(videoId) for \(song.id): \(error.localizedDescription)")
+                return
+            }
             guard let self, self.current?.id == song.id, !self.showingVideo, MusicVideos.shared.allowed, self.outgoing == nil else { return }
             self.start(stream, song: song, autoplay: self.isPlaying, from: self.positionNow, swap: true)
         }

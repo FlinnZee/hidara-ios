@@ -1,5 +1,41 @@
 [
   {
+    "version": "0.4.0",
+    "date": "2026-12-11",
+    "items": [
+      {
+        "kind": "fixed",
+        "title": "Kinder to your battery",
+        "text": "hidara no longer keeps your iPhone awake when nothing is playing, and the moving cover and the lyrics only move while you're watching them."
+      },
+      {
+        "kind": "new",
+        "title": "Updates come to you",
+        "text": "When a new hidara for iPhone is out, the app tells you in the middle of the screen and takes you to the download page."
+      },
+      {
+        "kind": "new",
+        "title": "Music videos",
+        "text": "Watch the song's official video in Now Playing, in step with the song and with the video's own sound. The film button turns it off, and Settings has Off, On Wi-Fi or Always."
+      },
+      {
+        "kind": "new",
+        "title": "Roles and their badges",
+        "text": "People in the community can now hold roles: Leader, Mod, Helper, Artist, VIP and OG. Each has its own badge next to their name in chats, on profiles and on the leaderboards."
+      },
+      {
+        "kind": "new",
+        "title": "Keeping the community friendly",
+        "text": "Leaders and Mods can delete a message for everyone and mute someone for a while, and Leaders can ban from the community. hidara checks everything they do."
+      },
+      {
+        "kind": "new",
+        "title": "Pictures in chats",
+        "text": "People with a role can send pictures in the community and to friends."
+      }
+    ]
+  },
+  {
     "version": "0.3.0",
     "date": "2026-12-11",
     "items": [
